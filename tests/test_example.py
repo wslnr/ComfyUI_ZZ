@@ -1,4 +1,4 @@
-﻿from ..nodes.example import ZZExample
+from ..nodes.example import ZZExample
 
 
 def test_zz_example():

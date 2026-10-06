@@ -1,4 +1,4 @@
-﻿class ZZExample:
+class ZZExample:
     @classmethod
     def INPUT_TYPES(cls):
         return {

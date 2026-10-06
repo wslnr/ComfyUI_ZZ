@@ -1,4 +1,4 @@
-﻿# ComfyUI-ZZ
+# ComfyUI-ZZ
 
 Custom nodes for ComfyUI.
 
