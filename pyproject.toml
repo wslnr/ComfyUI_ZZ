@@ -1,0 +1,22 @@
+[project]
+name = "comfyui-zz"
+version = "0.1.0"
+description = "Custom nodes for ComfyUI."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/wslnr/ComfyUI-ZZ"
+"Bug Tracker" = "https://github.com/wslnr/ComfyUI-ZZ/issues"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
+
+[tool.comfy]
+PublisherId = "REPLACE_WITH_YOUR_REGISTRY_PUBLISHER_ID"
+DisplayName = "ComfyUI-ZZ"
+Icon = ""
+includes = []

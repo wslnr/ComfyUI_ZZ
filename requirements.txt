@@ -1,0 +1,2 @@
+﻿# ComfyUI-ZZ currently has no additional Python dependencies.
+# Add dependencies here when your nodes need them.
