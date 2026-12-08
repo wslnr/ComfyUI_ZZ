@@ -124,6 +124,20 @@ class ZZBFSShotMyPlanner:
                 f"but {len(shots)} metadata files are present."
             )
 
+        missing_latents = [
+            f"shot_{int(shot['index']):04d}_latent.pt"
+            for shot in shots
+            if not os.path.isfile(os.path.join(folder, f"shot_{int(shot['index']):04d}_latent.pt"))
+        ]
+        if missing_latents:
+            preview = ", ".join(missing_latents[:8])
+            suffix = " ..." if len(missing_latents) > 8 else ""
+            raise FileNotFoundError(
+                f"ZZ BFS Shot myPlanner: {len(missing_latents)} saved latent file(s) are missing: "
+                f"{preview}{suffix}. Run the original workflow with ZZ BFS Shot Latent Save connected "
+                "for every shot before starting the restore workflow."
+            )
+
         print(
             f"[ComfyUI-ZZ] Restored {len(shots)} BFS Shot metadata entries from {folder}",
             flush=True,
