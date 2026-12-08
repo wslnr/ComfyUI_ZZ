@@ -74,7 +74,7 @@ The original `shot_NNNN.pt` files are written by BFS Shot Join and contain the a
 - `latent`: the complete incoming ComfyUI latent dictionary, including nested H3 AV latent structures.
 - `bfs`: `run_id`, zero-based shot `index`, and total shot `count`.
 
-**Important:** run the original BFS workflow through **BFS Shot Join** at least once so that both file series exist. Saving latents alone is not enough: the latent files currently do not contain the full Join metadata. If the original Join did not write `shot_NNNN.pt`, myPlanner will report the missing metadata rather than guessing the frame count or timing. The run folder must also contain every shot's latent file before the complete upscale/decode/join workflow can finish.
+**Important:** in the original BFS Shot Planner panel, set **Run** to **One run, shot by shot (recursive)** or **Queue loop (one shot per run)**, not **Auto loop (all shots at once)**. The stored `shot_NNNN.pt` metadata files are produced by BFS Shot Join's stored-run path. Run the original workflow through **BFS Shot Join** at least once so that both file series exist. Saving latents alone is not enough: the latent files currently do not contain the full Join metadata. If the original Join did not write `shot_NNNN.pt`, myPlanner will report the missing metadata rather than guessing the frame count or timing. Before returning the shot list, myPlanner also checks that every corresponding `shot_NNNN_latent.pt` file exists.
 
 #### Restoring, upscaling, and joining
 
