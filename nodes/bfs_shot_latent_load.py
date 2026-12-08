@@ -70,10 +70,21 @@ class ZZBFSShotLatentLoad:
             raise ValueError(f"ZZ BFS Shot Latent Load: invalid latent payload: {file_path}")
 
         info = saved["bfs"]
-        if str(info.get("run_id") or "") != run_id or int(info.get("index", -1)) != shot_index:
+        try:
+            saved_index = int(info.get("index", -1))
+            saved_count = int(info.get("count", 0))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"ZZ BFS Shot Latent Load: invalid BFS metadata in {file_path}") from exc
+        if str(info.get("run_id") or "") != run_id or saved_index != shot_index:
             raise ValueError(
                 f"ZZ BFS Shot Latent Load: the latent file metadata does not match run_id={run_id!r}, "
                 f"shot index={shot_index}."
+            )
+        shot_count = int(shot.get("count") or 0)
+        if saved_count and shot_count and saved_count != shot_count:
+            raise ValueError(
+                f"ZZ BFS Shot Latent Load: shot count mismatch for {file_path} "
+                f"({saved_count} in latent vs {shot_count} in BFS metadata)."
             )
 
         latent = saved["latent"]
