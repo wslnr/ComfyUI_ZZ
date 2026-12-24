@@ -13,26 +13,40 @@ from ..nodes.resolution_calculator import ZZResolutionCalculator
 def test_resolution_to_mp_preserves_aspect_ratio(target_type, target_size, expected):
     node = ZZResolutionCalculator()
     width, height, megapixels = node.calculate(
-        "Resolution to MP", 1920, 1080, 1.0, target_size, target_type
+        "Resolution to MP", 1920, 1080, 1.0, target_size, target_type, 32
     )
 
     assert (width, height) == expected
     assert megapixels == pytest.approx(0.9216)
 
 
-def test_mp_to_resolution_snaps_dimensions_to_32():
+@pytest.mark.parametrize(
+    ("multiple", "expected"),
+    [
+        (32, (1344, 736)),
+        (64, (1344, 768)),
+        (16, (1344, 736)),
+    ],
+)
+def test_mp_to_resolution_uses_configurable_multiple(multiple, expected):
     node = ZZResolutionCalculator()
     width, height, megapixels = node.calculate(
-        "MP to Resolution", 1920, 1080, 1.0, 1280, "Width"
+        "MP to Resolution", 1920, 1080, 1.0, 1280, "Width", multiple
     )
 
-    assert width % 32 == 0
-    assert height % 32 == 0
-    assert (width, height) == (1344, 736)
-    assert megapixels == pytest.approx(1344 * 736 / 1_000_000)
+    assert width % multiple == 0
+    assert height % multiple == 0
+    assert (width, height) == expected
+    assert megapixels == pytest.approx(width * height / 1_000_000)
 
 
 def test_rejects_zero_source_dimension():
     node = ZZResolutionCalculator()
     with pytest.raises(ValueError, match="Source width and height"):
-        node.calculate("MP to Resolution", 0, 1080, 1.0, 1280, "Width")
+        node.calculate("MP to Resolution", 0, 1080, 1.0, 1280, "Width", 32)
+
+
+def test_rejects_zero_multiple_in_mp_mode():
+    node = ZZResolutionCalculator()
+    with pytest.raises(ValueError, match="Multiple"):
+        node.calculate("MP to Resolution", 1920, 1080, 1.0, 1280, "Width", 0)
