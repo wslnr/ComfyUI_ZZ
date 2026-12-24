@@ -27,9 +27,10 @@ Restart ComfyUI after installation.
 - **ZZ Prompt List**
   - Builds a prompt list from editable prompt rows.
 - **ZZ Resolution Calculator**
-  - Converts a target megapixel value into width and height while preserving the source aspect ratio and snapping both dimensions to the nearest multiple of 32.
-  - Converts a target width or height into the corresponding dimensions and actual megapixel count.
-  - Outputs `width` (INT), `height` (INT), and `megapixels` (FLOAT). In both modes, megapixels reports the actual output dimensions.
+  - Converts a target megapixel value into width and height while preserving the source aspect ratio.
+  - In **MP to Resolution** mode, the `multiple` input controls the dimension snapping interval (default: 32; set it to 1 to disable snapping).
+  - Converts a target width or height into the corresponding dimensions and actual megapixel count in **Resolution to MP** mode.
+  - Outputs `width` (INT), `height` (INT), and `megapixels` (FLOAT). Megapixels always reports the actual output dimensions.
 
 ### ZZ / BFS
 
