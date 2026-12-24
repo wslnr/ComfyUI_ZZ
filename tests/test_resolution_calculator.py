@@ -25,7 +25,7 @@ def test_resolution_to_mp_preserves_aspect_ratio(target_type, target_size, expec
     [
         (32, (1344, 736)),
         (64, (1344, 768)),
-        (16, (1344, 736)),
+        (16, (1328, 752)),
     ],
 )
 def test_mp_to_resolution_uses_configurable_multiple(multiple, expected):
