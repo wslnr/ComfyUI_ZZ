@@ -32,6 +32,10 @@ class ZZResolutionCalculator:
                     ["Width", "Height"],
                     {"default": "Width"},
                 ),
+                "multiple": (
+                    "INT",
+                    {"default": 32, "min": 1, "max": 4096, "step": 1},
+                ),
             }
         }
 
@@ -48,6 +52,7 @@ class ZZResolutionCalculator:
         megapixels,
         target_size,
         target_type,
+        multiple,
     ):
         if source_width <= 0 or source_height <= 0:
             raise ValueError("Source width and height must be greater than zero.")
@@ -55,14 +60,16 @@ class ZZResolutionCalculator:
         if mode == "MP to Resolution":
             if megapixels <= 0:
                 raise ValueError("Megapixels must be greater than zero.")
+            if multiple <= 0:
+                raise ValueError("Multiple must be greater than zero.")
 
-            # Scale the source aspect ratio to the requested pixel count,
-            # then snap each dimension independently to the nearest 32 pixels.
+            # Scale to the requested pixel count, then snap each dimension
+            # independently to the nearest user-configurable multiple.
             scale = math.sqrt(
                 megapixels * 1_000_000 / (source_width * source_height)
             )
-            width = max(32, round(source_width * scale / 32) * 32)
-            height = max(32, round(source_height * scale / 32) * 32)
+            width = max(multiple, round(source_width * scale / multiple) * multiple)
+            height = max(multiple, round(source_height * scale / multiple) * multiple)
 
         elif mode == "Resolution to MP":
             if target_size <= 0:
@@ -71,14 +78,15 @@ class ZZResolutionCalculator:
             if target_type == "Width":
                 width = target_size
                 height = max(1, round(source_height * target_size / source_width))
-            else:
+            elif target_type == "Height":
                 height = target_size
                 width = max(1, round(source_width * target_size / source_height))
+            else:
+                raise ValueError(f"Unsupported target type: {target_type}")
 
         else:
             raise ValueError(f"Unsupported mode: {mode}")
 
-        # Report the megapixels of the actual integer output dimensions.
         actual_megapixels = (width * height) / 1_000_000
         return (int(width), int(height), float(actual_megapixels))
 
