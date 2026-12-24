@@ -26,6 +26,10 @@ Restart ComfyUI after installation.
   - Simple example node used for testing.
 - **ZZ Prompt List**
   - Builds a prompt list from editable prompt rows.
+- **ZZ Resolution Calculator**
+  - Converts a target megapixel value into width and height while preserving the source aspect ratio and snapping both dimensions to the nearest multiple of 32.
+  - Converts a target width or height into the corresponding dimensions and actual megapixel count.
+  - Outputs `width` (INT), `height` (INT), and `megapixels` (FLOAT). In both modes, megapixels reports the actual output dimensions.
 
 ### ZZ / BFS
 
