@@ -40,6 +40,20 @@ def test_dynamic_input_names_are_accepted_by_legacy_schema():
     optional = ZZSwitchPair.INPUT_TYPES()["optional"]
     assert "value_a_1" in optional
     assert "value_b_25" in optional
+    assert optional["value_a_1"] == ("INT", {})
+    assert optional["value_b_25"] == ("INT", {})
+
+
+def test_invalid_dynamic_input_names_are_rejected():
+    optional = ZZSwitchPair.INPUT_TYPES()["optional"]
+    for name in ("value_c_1", "value_a_0", "value_a_1001", "value_a_x"):
+        assert name not in optional
+        try:
+            optional[name]
+        except KeyError:
+            pass
+        else:
+            raise AssertionError(f"Unexpected schema entry for {name}")
 
 
 def test_execute_returns_values_and_frontend_ui_payload():
