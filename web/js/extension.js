@@ -1162,7 +1162,7 @@ function switchPairDeduplicateInputs(node) {
 
     for (let index = 0; index < (node.inputs || []).length; index += 1) {
         const name = node.inputs[index]?.name;
-        if (!/^(?:value_a|value_b)_\\d+$/.test(name || "")) continue;
+        if (!/^(?:value_a|value_b)_\d+$/.test(name || "")) continue;
         if (!indicesByName.has(name)) indicesByName.set(name, []);
         indicesByName.get(name).push(index);
     }
