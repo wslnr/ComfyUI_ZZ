@@ -1,4 +1,4 @@
-from ..nodes.switch_pair import resolve_selected_pair
+from ..nodes.switch_pair import ZZSwitchPair, resolve_selected_pair
 
 
 def test_resolve_complete_selected_pair():
@@ -34,3 +34,21 @@ def test_none_and_invalid_values_default_to_zero():
 
 def test_selected_group_is_one_based_and_clamped_to_one():
     assert resolve_selected_pair(0, {"value_a_1": 7, "value_b_1": 9}) == (7, 9)
+
+
+def test_dynamic_input_names_are_accepted_by_legacy_schema():
+    optional = ZZSwitchPair.INPUT_TYPES()["optional"]
+    assert "value_a_1" in optional
+    assert "value_b_25" in optional
+
+
+def test_execute_returns_values_and_frontend_ui_payload():
+    result = ZZSwitchPair().execute(
+        selected_group=2,
+        value_a_1=100,
+        value_b_1=200,
+        value_a_2=300,
+        value_b_2=400,
+    )
+    assert result["result"] == (300, 400)
+    assert result["ui"]["zz_switch_pair"] == [[300, 400]]
