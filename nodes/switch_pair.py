@@ -6,10 +6,29 @@ node.addInput(), which makes paired dynamic sockets unreliable.
 """
 
 class _AcceptAnyInputDict(dict):
-    """Allow frontend-created dynamic input names through backend validation."""
+    """Provide a backend schema entry for each frontend-created pair input."""
+
+    @staticmethod
+    def _is_dynamic_input(key):
+        if not isinstance(key, str):
+            return False
+        prefix, separator, suffix = key.rpartition("_")
+        return (
+            separator == "_"
+            and prefix in {"value_a", "value_b"}
+            and suffix.isdigit()
+            and int(suffix) >= 1
+        )
 
     def __contains__(self, key):
-        return True
+        return self._is_dynamic_input(key) or super().__contains__(key)
+
+    def __missing__(self, key):
+        if self._is_dynamic_input(key):
+            # ComfyUI's execution graph indexes the optional schema directly;
+            # __contains__ alone is insufficient and still raises KeyError.
+            return ("INT", {})
+        raise KeyError(key)
 
 
 def _as_int(value):
