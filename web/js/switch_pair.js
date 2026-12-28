@@ -1,4 +1,48 @@
 import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
+
+const DEBUG_PREFIX = "[ZZ Switch Pair Debug]";
+let debugListenersInstalled = false;
+
+function debugLog(stage, details) {
+    console.log(DEBUG_PREFIX, stage, details ?? "");
+}
+
+function installExecutionDebugListeners() {
+    if (debugListenersInstalled) return;
+    debugListenersInstalled = true;
+    debugLog("diagnostics installed", { appGraphAvailable: Boolean(app.graph), apiAvailable: Boolean(api?.addEventListener) });
+
+    for (const eventName of ["execution_start", "executing", "executed", "execution_success", "execution_error"]) {
+        api.addEventListener(eventName, event => {
+            const detail = event?.detail;
+            if (eventName === "executed") {
+                const rawNodeId = detail?.display_node ?? detail?.node;
+                const numericNodeId = Number(rawNodeId);
+                const graphNode = Number.isFinite(numericNodeId)
+                    ? app.graph?.getNodeById?.(numericNodeId)
+                    : null;
+                debugLog("global executed event", {
+                    node: detail?.node,
+                    display_node: detail?.display_node,
+                    prompt_id: detail?.prompt_id,
+                    workflow_id: detail?.workflow_id,
+                    graphNodeFound: Boolean(graphNode),
+                    graphNodeType: graphNode?.comfyClass,
+                    isSwitchPair: graphNode?.comfyClass === NODE_NAME,
+                    output: detail?.output,
+                });
+            } else {
+                debugLog("global " + eventName + " event", {
+                    node: detail?.node,
+                    prompt_id: detail?.prompt_id,
+                    workflow_id: detail?.workflow_id,
+                    detail,
+                });
+            }
+        });
+    }
+}
 
 const NODE_NAME = "ZZSwitchPair";
 const MIN_GROUPS = 2;
@@ -405,17 +449,42 @@ function setupNode(node) {
 
         const previousOnExecuted = node.onExecuted;
         node.onExecuted = function(message) {
+            debugLog("node.onExecuted ENTER", {
+                id: this.id,
+                comfyClass: this.comfyClass,
+                payload: message,
+            });
             if (typeof previousOnExecuted === "function") {
-                previousOnExecuted.call(this, message);
+                try {
+                    previousOnExecuted.call(this, message);
+                } catch (error) {
+                    console.error(DEBUG_PREFIX, "previous onExecuted threw", {
+                        id: this.id,
+                        error,
+                        stack: error?.stack,
+                    });
+                }
             }
             const pair = readExecutionPair(message);
+            debugLog("payload parsed", { id: this.id, pair, payload: message });
             if (pair) {
                 this.zzSwitchPairLastOutput = pair;
                 updateResult(this);
                 this.setDirtyCanvas(true, true);
+                debugLog("DOM result updated", {
+                    id: this.id,
+                    pair,
+                    status: this.zzSwitchPairResultElements?.status?.textContent,
+                    outputA: this.zzSwitchPairResultElements?.valueA?.textContent,
+                    outputB: this.zzSwitchPairResultElements?.valueB?.textContent,
+                });
             } else {
-                console.warn("[ComfyUI-ZZ] Switch Pair execution result was not present in the UI payload.", message);
+                console.warn(DEBUG_PREFIX, "node.onExecuted received payload but no A/B pair could be parsed.", {
+                    id: this.id,
+                    payload: message,
+                });
             }
+            debugLog("node.onExecuted EXIT", { id: this.id });
         };
     }
 
@@ -429,6 +498,10 @@ function setupNode(node) {
 
 app.registerExtension({
     name: "ComfyUI-ZZ.SwitchPair",
+
+    async setup() {
+        installExecutionDebugListeners();
+    },
 
     async nodeCreated(node) {
         if (node.comfyClass !== NODE_NAME) return;
