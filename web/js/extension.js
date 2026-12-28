@@ -1154,10 +1154,11 @@ function switchPairSyncInputs(node) {
 
     node.zzSwitchPairSyncing = true;
     try {
-        let count = Math.max(SWITCH_PAIR_MIN_GROUPS, switchPairGroupCount(node));
+        const existingCount = switchPairGroupCount(node);
+        const scanCount = Math.max(SWITCH_PAIR_MIN_GROUPS, existingCount);
         let highestConnected = 0;
 
-        for (let group = 1; group <= count; group += 1) {
+        for (let group = 1; group <= scanCount; group += 1) {
             const connected =
                 switchPairInputConnected(node, switchPairInputName("a", group)) ||
                 switchPairInputConnected(node, switchPairInputName("b", group));
@@ -1174,9 +1175,12 @@ function switchPairSyncInputs(node) {
             highestConnected + 1
         );
 
-        for (let group = count + 1; group <= desiredCount; group += 1) {
+        // Create any missing sockets, including the initial two groups.
+        for (let group = 1; group <= desiredCount; group += 1) {
             switchPairAddGroup(node, group);
         }
+
+        const count = existingCount;
 
         if (count > desiredCount) {
             for (let index = node.inputs.length - 1; index >= 0; index -= 1) {
