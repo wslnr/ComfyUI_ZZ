@@ -12,6 +12,20 @@ function getInput(node, name) {
     return node.inputs?.find(input => input.name === name);
 }
 
+function removeSelectedGroupSocket(node) {
+    // Older LiteGraph frontends do not understand the backend's socketless
+    // input option. Remove only that generated socket; keep its widget so the
+    // selection buttons can continue to update the value sent to Python.
+    const input = getInput(node, "selected_group");
+    if (!input || typeof node.removeInput !== "function") return;
+
+    const index = node.inputs.indexOf(input);
+    if (index >= 0) {
+        node.removeInput(index);
+        node.setDirtyCanvas(true, true);
+    }
+}
+
 function getGroupCount(node) {
     let highest = 0;
     for (const input of node.inputs || []) {
@@ -267,14 +281,27 @@ app.registerExtension({
     name: "ComfyUI-ZZ.SwitchPair",
 
     async nodeCreated(node) {
-        if (node.comfyClass === NODE_NAME) setupNode(node);
+        if (node.comfyClass !== NODE_NAME) return;
+        setupNode(node);
+        // Fresh nodes have no links to restore, so the legacy socket can be
+        // removed immediately without shifting any saved workflow link index.
+        removeSelectedGroupSocket(node);
     },
 
     async loadedGraphNode(node) {
         if (node.comfyClass !== NODE_NAME) return;
-        // Do not prune inputs here: workflow links can still be restoring.
+        // Do not prune dynamic inputs here: workflow links may still be restoring.
         setupNode(node);
-        setTimeout(() => ensureGroups(node), 0);
-        setTimeout(() => ensureGroups(node), 100);
+        // The classic frontend ignores socketless in the Python schema. Wait
+        // until graph links have been rebound before removing that one obsolete
+        // socket, otherwise later input indices could be shifted during loading.
+        setTimeout(() => {
+            removeSelectedGroupSocket(node);
+            ensureGroups(node);
+        }, 0);
+        setTimeout(() => {
+            removeSelectedGroupSocket(node);
+            ensureGroups(node);
+        }, 100);
     },
 });
