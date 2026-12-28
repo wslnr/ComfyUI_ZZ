@@ -1180,7 +1180,7 @@ function switchPairSyncInputs(node) {
             switchPairAddGroup(node, group);
         }
 
-        const count = existingCount;
+        let count = existingCount;
 
         if (count > desiredCount) {
             for (let index = node.inputs.length - 1; index >= 0; index -= 1) {
