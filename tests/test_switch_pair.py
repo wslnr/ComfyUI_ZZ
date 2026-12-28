@@ -1,6 +1,11 @@
 from ..nodes.switch_pair import ZZSwitchPair, resolve_selected_pair
 
 
+def test_selected_group_is_a_socketless_widget_not_an_input_socket():
+    required = ZZSwitchPair.INPUT_TYPES()["required"]
+    assert required["selected_group"][1]["socketless"] is True
+
+
 def test_selected_group_three_returns_its_own_pair():
     result = ZZSwitchPair().execute(
         selected_group=3,
