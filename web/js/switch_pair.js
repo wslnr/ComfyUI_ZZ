@@ -78,35 +78,100 @@ function addPair(node, group) {
     }
 }
 
-// IMPORTANT: this function only adds sockets. It never removes an existing
-// socket, because during workflow restoration links may not have been rebound
-// yet. Removing a temporarily-unlinked socket destroys the saved Group N link.
+function isInputConnected(node, input) {
+    if (!input || input.link == null) return false;
+    const links = node.graph?.links;
+    // While a graph is being restored, keep any socket carrying a link id.
+    // Once the graph link table exists, ignore stale ids that no longer resolve.
+    return !links || Boolean(links[input.link]);
+}
+
+function getHighestConnectedGroup(node) {
+    let highest = 0;
+    for (let group = 1; group <= MAX_GROUPS; group += 1) {
+        if (
+            isInputConnected(node, getInput(node, inputName("a", group))) ||
+            isInputConnected(node, getInput(node, inputName("b", group)))
+        ) {
+            highest = group;
+        }
+    }
+    return highest;
+}
+
+function pruneTrailingGroups(node) {
+    if (node.zzSwitchPairSyncing) return;
+    node.zzSwitchPairSyncing = true;
+    try {
+        const targetCount = Math.max(
+            MIN_GROUPS,
+            Math.min(MAX_GROUPS, getHighestConnectedGroup(node) + 1)
+        );
+        for (let group = getGroupCount(node); group > targetCount; group -= 1) {
+            // Remove only trailing, fully unconnected pairs. Empty middle groups
+            // are intentionally retained so users can keep their group layout.
+            for (const kind of ["b", "a"]) {
+                const input = getInput(node, inputName(kind, group));
+                if (!input || isInputConnected(node, input)) continue;
+                const index = node.inputs.indexOf(input);
+                if (index >= 0) node.removeInput(index);
+            }
+        }
+        setInputLabels(node);
+    } finally {
+        node.zzSwitchPairSyncing = false;
+    }
+}
+
+function refreshNodeSize(node) {
+    const root = node.zzSwitchPairRoot;
+    const widget = node.zzSwitchPairDomWidget;
+    if (!root || !widget) return;
+
+    const contentHeight = Math.ceil(root.getBoundingClientRect().height || root.scrollHeight);
+    const widgetHeight = contentHeight + 12;
+    widget.computeSize = () => [node.size?.[0] || 220, widgetHeight];
+    widget.options = widget.options || {};
+    widget.options.getMinHeight = () => widgetHeight;
+    widget.options.getMaxHeight = () => widgetHeight;
+
+    if (typeof node.computeSize === "function" && typeof node.setSize === "function") {
+        const computed = node.computeSize();
+        const width = node.size?.[0] || computed[0];
+        if (computed?.[1] > 0) node.setSize([width, computed[1]]);
+    }
+    node.setDirtyCanvas(true, true);
+}
+
+function scheduleNodeSizeRefresh(node) {
+    if (node.zzSwitchPairSizeRefreshPending) return;
+    node.zzSwitchPairSizeRefreshPending = true;
+    const run = () => {
+        node.zzSwitchPairSizeRefreshPending = false;
+        refreshNodeSize(node);
+    };
+    if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(run);
+    } else {
+        setTimeout(run, 0);
+    }
+}
+
 function ensureGroups(node) {
     if (node.zzSwitchPairSyncing) return;
     node.zzSwitchPairSyncing = true;
     try {
-        let highestConnected = 0;
-        for (let group = 1; group <= MAX_GROUPS; group += 1) {
-            const a = getInput(node, inputName("a", group));
-            const b = getInput(node, inputName("b", group));
-            if ((a && a.link != null) || (b && b.link != null)) {
-                highestConnected = group;
-            }
-        }
-
-        const existingCount = getGroupCount(node);
         const targetCount = Math.max(
             MIN_GROUPS,
-            existingCount,
-            Math.min(MAX_GROUPS, highestConnected + 1)
+            Math.min(MAX_GROUPS, getHighestConnectedGroup(node) + 1),
+            getGroupCount(node)
         );
-
         for (let group = 1; group <= targetCount; group += 1) {
             addPair(node, group);
         }
-
         setInputLabels(node);
         updateGroupButtons(node);
+        scheduleNodeSizeRefresh(node);
         node.setDirtyCanvas(true, true);
     } finally {
         node.zzSwitchPairSyncing = false;
@@ -149,6 +214,9 @@ function ensureDomWidget(node) {
         widget.serialize = false;
         widget.options = widget.options || {};
         widget.options.serialize = false;
+        widget.options.getMinHeight = () => root.scrollHeight + 12;
+        widget.options.getMaxHeight = () => root.scrollHeight + 12;
+        widget.computeSize = () => [node.size?.[0] || 220, root.scrollHeight + 12];
     }
 
     node.zzSwitchPairRoot = root;
@@ -221,21 +289,61 @@ function selectGroup(node, group) {
     node.setDirtyCanvas(true, true);
 }
 
+function pairFromPayload(payload) {
+    if (payload && !Array.isArray(payload) && typeof payload === "object") {
+        const a = Number(payload.a ?? payload.A ?? payload.value_a);
+        const b = Number(payload.b ?? payload.B ?? payload.value_b);
+        if (Number.isFinite(a) && Number.isFinite(b)) return [a, b];
+    }
+    if (!Array.isArray(payload)) return null;
+    const pair = Array.isArray(payload[0]) ? payload[0] : payload;
+    if (pair.length < 2) return null;
+    const a = Number(pair[0]);
+    const b = Number(pair[1]);
+    return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null;
+}
+
+function pairFromText(textPayload) {
+    const values = [];
+    const visit = value => {
+        if (Array.isArray(value)) {
+            for (const item of value) visit(item);
+        } else if (typeof value === "string") {
+            const match = /^\\s*Output\\s+([AB])\\s*:\\s*(-?\\d+)\\s*$/i.exec(value);
+            if (match) values[match[1].toUpperCase() === "A" ? 0 : 1] = Number(match[2]);
+        }
+    };
+    visit(textPayload);
+    return Number.isFinite(values[0]) && Number.isFinite(values[1])
+        ? [values[0], values[1]]
+        : null;
+}
+
 function readExecutionPair(message) {
     const candidates = [
         message?.zz_switch_pair,
         message?.ui?.zz_switch_pair,
         message?.output?.zz_switch_pair,
         message?.output?.ui?.zz_switch_pair,
+        message?.detail?.zz_switch_pair,
+        message?.detail?.output?.zz_switch_pair,
     ];
     for (const payload of candidates) {
-        if (!Array.isArray(payload)) continue;
-        const pair = Array.isArray(payload[0]) ? payload[0] : payload;
-        if (pair.length >= 2) {
-            const a = Number(pair[0]);
-            const b = Number(pair[1]);
-            if (Number.isFinite(a) && Number.isFinite(b)) return [a, b];
-        }
+        const pair = pairFromPayload(payload);
+        if (pair) return pair;
+    }
+
+    const textCandidates = [
+        message?.text,
+        message?.ui?.text,
+        message?.output?.text,
+        message?.output?.ui?.text,
+        message?.detail?.text,
+        message?.detail?.output?.text,
+    ];
+    for (const payload of textCandidates) {
+        const pair = pairFromText(payload);
+        if (pair) return pair;
     }
     return null;
 }
@@ -254,7 +362,10 @@ function setupNode(node) {
             }
             // LiteGraph.INPUT === 1. Defer until the connection record settles.
             if (type === 1) {
-                setTimeout(() => ensureGroups(this), 0);
+                setTimeout(() => {
+                    pruneTrailingGroups(this);
+                    ensureGroups(this);
+                }, 40);
             }
         };
 
@@ -275,6 +386,11 @@ function setupNode(node) {
     }
 
     ensureGroups(node);
+
+    if (!node.zzSwitchPairResizeObserver && typeof ResizeObserver !== "undefined") {
+        node.zzSwitchPairResizeObserver = new ResizeObserver(() => scheduleNodeSizeRefresh(node));
+        node.zzSwitchPairResizeObserver.observe(node.zzSwitchPairRoot);
+    }
 }
 
 app.registerExtension({
@@ -295,13 +411,13 @@ app.registerExtension({
         // The classic frontend ignores socketless in the Python schema. Wait
         // until graph links have been rebound before removing that one obsolete
         // socket, otherwise later input indices could be shifted during loading.
-        setTimeout(() => {
+        const settleAndPrune = () => {
             removeSelectedGroupSocket(node);
+            pruneTrailingGroups(node);
             ensureGroups(node);
-        }, 0);
-        setTimeout(() => {
-            removeSelectedGroupSocket(node);
-            ensureGroups(node);
-        }, 100);
+            scheduleNodeSizeRefresh(node);
+        };
+        setTimeout(settleAndPrune, 150);
+        setTimeout(settleAndPrune, 500);
     },
 });
