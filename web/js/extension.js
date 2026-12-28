@@ -1086,7 +1086,7 @@ function switchPairUpdateGroupButtonLabels(node) {
         for (let group = 1; group <= count; group += 1) {
             const button = document.createElement("button");
             button.type = "button";
-            button.style.cssText = "min-width:0;min-height:28px;padding:5px 8px;border:1px solid var(--border-color, #666);border-radius:4px;background:var(--comfy-input-bg, rgba(0,0,0,.18));color:inherit;cursor:pointer;font:inherit;text-align:center;";
+            button.style.cssText = "display:block;width:100%;height:28px;min-width:0;max-width:100%;padding:0 8px;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:26px;border:1px solid var(--border-color, #666);border-radius:4px;background:var(--comfy-input-bg, rgba(0,0,0,.18));color:inherit;cursor:pointer;font:inherit;text-align:center;";
             button.addEventListener("click", event => {
                 event.preventDefault();
                 event.stopPropagation();
@@ -1157,6 +1157,40 @@ function switchPairAddGroup(node, group) {
     switchPairSetInputLabels(node);
 }
 
+function switchPairDeduplicateInputs(node) {
+    const indicesByName = new Map();
+
+    for (let index = 0; index < (node.inputs || []).length; index += 1) {
+        const name = node.inputs[index]?.name;
+        if (!/^(?:value_a|value_b)_\\d+$/.test(name || "")) continue;
+        if (!indicesByName.has(name)) indicesByName.set(name, []);
+        indicesByName.get(name).push(index);
+    }
+
+    const removeIndices = [];
+    for (const [name, indices] of indicesByName.entries()) {
+        if (indices.length < 2) continue;
+
+        // Prefer the copy that currently owns the connection.
+        const connected = indices.filter(index => node.inputs[index]?.link != null);
+        const keepIndex = connected.length ? connected[0] : indices[0];
+
+        if (connected.length > 1) {
+            console.warn("[ComfyUI-ZZ] Duplicate Switch Pair sockets are both connected:", name);
+        }
+
+        for (const index of indices) {
+            if (index !== keepIndex) removeIndices.push(index);
+        }
+    }
+
+    // Remove from the end so earlier slot indices remain stable.
+    removeIndices.sort((a, b) => b - a);
+    for (const index of removeIndices) {
+        node.removeInput(index);
+    }
+}
+
 function switchPairSyncInputs(node) {
     if (node.zzSwitchPairSyncing) {
         return;
@@ -1164,6 +1198,9 @@ function switchPairSyncInputs(node) {
 
     node.zzSwitchPairSyncing = true;
     try {
+        // V1 dynamic inputs are stable across workflow load; remove any
+        // duplicate sockets left by workflows created with earlier builds.
+        switchPairDeduplicateInputs(node);
         const existingCount = switchPairGroupCount(node);
         const scanCount = Math.max(SWITCH_PAIR_MIN_GROUPS, existingCount);
         let highestConnected = 0;
@@ -1264,7 +1301,12 @@ function switchPairSetupNode(node) {
             previousOnExecuted.call(this, message);
         }
 
-        const values = message?.zz_switch_pair?.[0];
+        const payload =
+            message?.zz_switch_pair ??
+            message?.ui?.zz_switch_pair ??
+            message?.output?.zz_switch_pair;
+        const values = Array.isArray(payload?.[0]) ? payload[0] : payload;
+
         if (Array.isArray(values) && values.length >= 2) {
             this.zzSwitchPairLastOutput = [
                 Number(values[0]) || 0,
@@ -1272,6 +1314,8 @@ function switchPairSetupNode(node) {
             ];
             switchPairUpdateResultWidgets(this);
             this.setDirtyCanvas(true, true);
+        } else {
+            console.warn("[ComfyUI-ZZ] Switch Pair execution UI payload was not found:", message);
         }
     };
 
