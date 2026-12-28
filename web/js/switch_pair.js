@@ -309,7 +309,7 @@ function pairFromText(textPayload) {
         if (Array.isArray(value)) {
             for (const item of value) visit(item);
         } else if (typeof value === "string") {
-            const match = /^\\s*Output\\s+([AB])\\s*:\\s*(-?\\d+)\\s*$/i.exec(value);
+            const match = /^\s*Output\s+([AB])\s*:\s*(-?\d+)\s*$/i.exec(value);
             if (match) values[match[1].toUpperCase() === "A" ? 0 : 1] = Number(match[2]);
         }
     };
