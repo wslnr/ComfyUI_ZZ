@@ -1035,83 +1035,96 @@ function switchPairMarkFrontendOnly(widget) {
     widget.options.serialize = false;
 }
 
-function switchPairRemoveUiWidgets(node) {
-    const remove = (node.widgets || []).filter(widget =>
-        widget.zzSwitchPairWidgetType === "group_button" ||
-        widget.zzSwitchPairWidgetType === "result"
-    );
+function switchPairEnsureDomWidget(node) {
+    if (node.zzSwitchPairDomRoot) return node.zzSwitchPairDomRoot;
 
-    for (const widget of remove) {
-        const index = node.widgets.indexOf(widget);
-        if (index >= 0) {
-            node.widgets.splice(index, 1);
-        }
+    const root = document.createElement("div");
+    root.className = "zz-switch-pair-controls";
+    root.style.cssText = "display:flex;flex-direction:column;gap:8px;width:100%;box-sizing:border-box;padding:6px 2px;color:var(--input-text, var(--fg-color, #ddd));font-size:12px;";
+
+    const groupList = document.createElement("div");
+    groupList.style.cssText = "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;width:100%;";
+
+    const resultPanel = document.createElement("div");
+    resultPanel.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;padding:7px;border:1px solid var(--border-color, #555);border-radius:5px;background:var(--comfy-input-bg, rgba(0,0,0,.12));";
+    const status = document.createElement("div");
+    status.style.cssText = "grid-column:1 / -1;opacity:.75";
+    status.textContent = "Waiting for execution";
+    const valueA = document.createElement("div");
+    const valueB = document.createElement("div");
+    valueA.textContent = "Output A: —";
+    valueB.textContent = "Output B: —";
+    resultPanel.append(status, valueA, valueB);
+    root.append(groupList, resultPanel);
+
+    const widget = node.addDOMWidget("zz_switch_pair_controls", "div", root, {
+        hideOnZoom: false,
+        getMinHeight: () => root.scrollHeight,
+        getMaxHeight: () => root.scrollHeight,
+    });
+    if (widget) {
+        widget.serialize = false;
+        widget.options = widget.options || {};
+        widget.options.serialize = false;
     }
 
-    node.zzSwitchPairGroupButtons = [];
-    node.zzSwitchPairResultWidgets = null;
+    node.zzSwitchPairDomRoot = root;
+    node.zzSwitchPairGroupList = groupList;
+    node.zzSwitchPairResultElements = { status, valueA, valueB };
+    node.zzSwitchPairDomWidget = widget || null;
+    return root;
 }
 
 function switchPairUpdateGroupButtonLabels(node) {
+    const root = switchPairEnsureDomWidget(node);
     const selected = switchPairSelectedGroup(node);
+    const count = Math.max(SWITCH_PAIR_MIN_GROUPS, switchPairGroupCount(node));
+
+    if (node.zzSwitchPairRenderedGroupCount !== count) {
+        node.zzSwitchPairGroupList.replaceChildren();
+        node.zzSwitchPairGroupButtons = [];
+        for (let group = 1; group <= count; group += 1) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.style.cssText = "min-width:0;min-height:28px;padding:5px 8px;border:1px solid var(--border-color, #666);border-radius:4px;background:var(--comfy-input-bg, rgba(0,0,0,.18));color:inherit;cursor:pointer;font:inherit;text-align:center;";
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                switchPairSetSelectedGroup(node, group);
+            });
+            node.zzSwitchPairGroupList.appendChild(button);
+            node.zzSwitchPairGroupButtons.push({ group, element: button });
+        }
+        node.zzSwitchPairRenderedGroupCount = count;
+    }
+
     for (const item of node.zzSwitchPairGroupButtons || []) {
-        item.widget.label = item.group === selected
-            ? "✓ Group " + item.group + " · Selected"
-            : "Select Group " + item.group;
+        const isSelected = item.group === selected;
+        item.element.textContent = isSelected ? "✓ Group " + item.group + " · Selected" : "Select Group " + item.group;
+        item.element.setAttribute("aria-pressed", String(isSelected));
+        item.element.style.borderColor = isSelected ? "var(--descrip-text, #8aa)" : "var(--border-color, #666)";
+        item.element.style.background = isSelected ? "var(--comfy-menu-bg, rgba(90,130,150,.28))" : "var(--comfy-input-bg, rgba(0,0,0,.18))";
+    }
+
+    if (node.zzSwitchPairDomWidget) {
+        node.zzSwitchPairDomWidget.computeSize = () => [Math.max(180, node.size?.[0] || 260), root.scrollHeight];
     }
 }
 
 function switchPairUpdateResultWidgets(node) {
-    const widgets = node.zzSwitchPairResultWidgets;
-    if (!widgets) {
-        return;
-    }
-
+    const elements = node.zzSwitchPairResultElements;
+    if (!elements) return;
     const result = node.zzSwitchPairLastOutput;
-    widgets.status.value = result ? "Executed" : "Waiting for execution";
-    widgets.valueA.value = result ? String(result[0]) : "—";
-    widgets.valueB.value = result ? String(result[1]) : "—";
+    elements.status.textContent = result ? "Executed" : "Waiting for execution";
+    elements.valueA.textContent = "Output A: " + (result ? String(result[0]) : "—");
+    elements.valueB.textContent = "Output B: " + (result ? String(result[1]) : "—");
 }
 
 function switchPairCreateUiWidgets(node) {
-    switchPairRemoveUiWidgets(node);
-
-    const count = Math.max(SWITCH_PAIR_MIN_GROUPS, switchPairGroupCount(node));
-    node.zzSwitchPairGroupButtons = [];
-
-    for (let group = 1; group <= count; group += 1) {
-        const widget = node.addWidget(
-            "button",
-            "Select Group " + group,
-            null,
-            () => switchPairSetSelectedGroup(node, group)
-        );
-        widget.zzSwitchPairWidgetType = "group_button";
-        widget.zzSwitchPairGroup = group;
-        switchPairMarkFrontendOnly(widget);
-        node.zzSwitchPairGroupButtons.push({ group, widget });
-    }
-
-    const status = node.addWidget(
-        "text",
-        "Execution Result",
-        "Waiting for execution",
-        () => {}
-    );
-    const valueA = node.addWidget("text", "Output A", "—", () => {});
-    const valueB = node.addWidget("text", "Output B", "—", () => {});
-
-    for (const widget of [status, valueA, valueB]) {
-        widget.zzSwitchPairWidgetType = "result";
-        widget.disabled = true;
-        switchPairMarkFrontendOnly(widget);
-    }
-
-    node.zzSwitchPairResultWidgets = { status, valueA, valueB };
+    switchPairEnsureDomWidget(node);
     switchPairUpdateGroupButtonLabels(node);
     switchPairUpdateResultWidgets(node);
 }
-
 function switchPairHideSelectionWidget(node) {
     const widget = switchPairSelectedWidget(node);
     if (!widget) {
