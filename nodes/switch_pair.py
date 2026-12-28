@@ -17,7 +17,7 @@ class _AcceptAnyInputDict(dict):
             separator == "_"
             and prefix in {"value_a", "value_b"}
             and suffix.isdigit()
-            and int(suffix) >= 1
+            and 1 <= int(suffix) <= 1000
         )
 
     def __contains__(self, key):
