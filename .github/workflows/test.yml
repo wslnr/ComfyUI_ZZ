@@ -34,7 +34,9 @@ jobs:
           python -m pip install pytest
 
       - name: Check frontend JavaScript syntax
-        run: node --check web/js/extension.js
+        run: |
+          node --check web/js/extension.js
+          node --check web/js/switch_pair.js
 
       - name: Run tests
         run: pytest -q
