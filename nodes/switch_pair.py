@@ -1,9 +1,15 @@
-"""Dynamically growing two-value switch node."""
+"""Dynamically growing two-value switch node.
 
-try:
-    from comfy_api.latest import io
-except ImportError:  # Keep the repository's unit tests importable outside ComfyUI.
-    io = None
+This node intentionally uses the legacy V1 node API. ComfyUI's V3 frontend
+re-applies the schema and currently resets paired inputs added with
+node.addInput(), which makes paired dynamic sockets unreliable.
+"""
+
+class _AcceptAnyInputDict(dict):
+    """Allow frontend-created dynamic input names through backend validation."""
+
+    def __contains__(self, key):
+        return True
 
 
 def _as_int(value):
@@ -25,63 +31,54 @@ def resolve_selected_pair(selected_group, dynamic_inputs):
     )
 
 
-if io is not None:
+class ZZSwitchPair:
+    """Select one dynamically-added pair of INT inputs."""
 
-    class ZZSwitchPair(io.ComfyNode):
-        """Select one dynamically-added pair of INT inputs."""
-
-        @classmethod
-        def define_schema(cls):
-            return io.Schema(
-                node_id="ZZSwitchPair",
-                display_name="ZZ Switch Pair",
-                category="ZZ",
-                description=(
-                    "Select one pair of INT inputs. A new pair is added automatically "
-                    "when either input in the last pair is connected. Missing values output 0."
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "selected_group": (
+                    "INT",
+                    {
+                        "default": 1,
+                        "min": 1,
+                        "max": 1000,
+                        "tooltip": "Internal selection state; use the Select button on each group.",
+                    },
                 ),
-                inputs=[
-                    io.Int.Input(
-                        "selected_group",
-                        default=1,
-                        min=1,
-                        max=1000,
-                        socketless=True,
-                        tooltip="Internal selection state; use the Select button on each group.",
-                    ),
-                ],
-                outputs=[
-                    io.Int.Output("value_a", display_name="A"),
-                    io.Int.Output("value_b", display_name="B"),
-                ],
-                is_output_node=True,
-                accept_all_inputs=True,
-            )
+            },
+            "optional": _AcceptAnyInputDict(),
+        }
 
-        @classmethod
-        def execute(cls, selected_group=1, **kwargs):
-            value_a, value_b = resolve_selected_pair(selected_group, kwargs)
-            return io.NodeOutput(
-                value_a,
-                value_b,
-                ui={
-                    "text": [[f"Output A: {value_a}", f"Output B: {value_b}"]],
-                    "zz_switch_pair": [[value_a, value_b]],
-                },
-            )
+    RETURN_TYPES = ("INT", "INT")
+    RETURN_NAMES = ("A", "B")
+    FUNCTION = "execute"
+    CATEGORY = "ZZ"
+    OUTPUT_NODE = True
+    DESCRIPTION = (
+        "Select one pair of INT inputs. A new pair is added automatically "
+        "when either input in the last pair is connected. Missing values output 0."
+    )
+
+    def execute(self, selected_group=1, **kwargs):
+        value_a, value_b = resolve_selected_pair(selected_group, kwargs)
+        return {
+            "ui": {
+                "text": [[f"Output A: {value_a}", f"Output B: {value_b}"]],
+                "zz_switch_pair": [[value_a, value_b]],
+            },
+            "result": (value_a, value_b),
+        }
 
 
-    NODE_CLASS_MAPPINGS = {
-        "ZZSwitchPair": ZZSwitchPair,
-    }
+NODE_CLASS_MAPPINGS = {
+    "ZZSwitchPair": ZZSwitchPair,
+}
 
-    NODE_DISPLAY_NAME_MAPPINGS = {
-        "ZZSwitchPair": "ZZ Switch Pair",
-    }
-
-else:
-    NODE_CLASS_MAPPINGS = {}
-    NODE_DISPLAY_NAME_MAPPINGS = {}
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "ZZSwitchPair": "ZZ Switch Pair",
+}
 
 
 __all__ = [
