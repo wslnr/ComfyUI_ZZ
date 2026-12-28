@@ -1076,7 +1076,7 @@ function switchPairEnsureDomWidget(node) {
 }
 
 function switchPairUpdateGroupButtonLabels(node) {
-    const root = switchPairEnsureDomWidget(node);
+    switchPairEnsureDomWidget(node);
     const selected = switchPairSelectedGroup(node);
     const count = Math.max(SWITCH_PAIR_MIN_GROUPS, switchPairGroupCount(node));
 
@@ -1106,9 +1106,6 @@ function switchPairUpdateGroupButtonLabels(node) {
         item.element.style.background = isSelected ? "var(--comfy-menu-bg, rgba(90,130,150,.28))" : "var(--comfy-input-bg, rgba(0,0,0,.18))";
     }
 
-    if (node.zzSwitchPairDomWidget) {
-        node.zzSwitchPairDomWidget.computeSize = () => [Math.max(180, node.size?.[0] || 260), root.scrollHeight];
-    }
 }
 
 function switchPairUpdateResultWidgets(node) {
