@@ -27,11 +27,50 @@ function installExecutionDebugListeners() {
                     display_node: detail?.display_node,
                     prompt_id: detail?.prompt_id,
                     workflow_id: detail?.workflow_id,
+                    currentGraphId: app.graph?.id,
                     graphNodeFound: Boolean(graphNode),
                     graphNodeType: graphNode?.comfyClass,
                     isSwitchPair: graphNode?.comfyClass === NODE_NAME,
                     output: detail?.output,
                 });
+
+                // Let ComfyUI's own executed listener run first. If it skips
+                // node.onExecuted, recover only for this exact active graph/node.
+                if (
+                    graphNode?.comfyClass === NODE_NAME &&
+                    String(detail?.workflow_id ?? "") === String(app.graph?.id ?? "")
+                ) {
+                    setTimeout(() => {
+                        if (graphNode.zzSwitchPairLastOutputPayload === detail.output) {
+                            debugLog("native callback handled output; fallback skipped", {
+                                id: graphNode.id,
+                                prompt_id: detail.prompt_id,
+                            });
+                            return;
+                        }
+
+                        const pair = readExecutionPair(detail.output);
+                        debugLog("native callback missing; guarded fallback", {
+                            id: graphNode.id,
+                            prompt_id: detail.prompt_id,
+                            pair,
+                            output: detail.output,
+                        });
+                        if (!pair) return;
+
+                        graphNode.zzSwitchPairLastOutput = pair;
+                        graphNode.zzSwitchPairLastOutputPayload = detail.output;
+                        updateResult(graphNode);
+                        graphNode.setDirtyCanvas(true, true);
+                        debugLog("guarded fallback updated DOM", {
+                            id: graphNode.id,
+                            pair,
+                            status: graphNode.zzSwitchPairResultElements?.status?.textContent,
+                            outputA: graphNode.zzSwitchPairResultElements?.valueA?.textContent,
+                            outputB: graphNode.zzSwitchPairResultElements?.valueB?.textContent,
+                        });
+                    }, 0);
+                }
             } else {
                 debugLog("global " + eventName + " event", {
                     node: detail?.node,
@@ -449,6 +488,7 @@ function setupNode(node) {
 
         const previousOnExecuted = node.onExecuted;
         node.onExecuted = function(message) {
+            this.zzSwitchPairLastOutputPayload = message;
             debugLog("node.onExecuted ENTER", {
                 id: this.id,
                 comfyClass: this.comfyClass,
