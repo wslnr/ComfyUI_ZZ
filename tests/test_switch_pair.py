@@ -1,4 +1,4 @@
-from nodes.switch_pair import resolve_selected_pair
+from ..nodes.switch_pair import resolve_selected_pair
 
 
 def test_resolve_complete_selected_pair():
