@@ -123,22 +123,43 @@ function pruneTrailingGroups(node) {
     }
 }
 
-function refreshNodeSize(node) {
+function getControlsHeight(node) {
     const root = node.zzSwitchPairRoot;
-    const widget = node.zzSwitchPairDomWidget;
-    if (!root || !widget) return;
+    const groups = node.zzSwitchPairGroupList;
+    const result = node.zzSwitchPairResultElements?.status?.parentElement;
+    if (!root || !groups || !result) return 112;
 
-    const contentHeight = Math.ceil(root.getBoundingClientRect().height || root.scrollHeight);
-    const widgetHeight = contentHeight + 12;
-    widget.computeSize = () => [node.size?.[0] || 220, widgetHeight];
+    // Do not use getBoundingClientRect() here. In the classic canvas the DOM
+    // widget can be stretched to the node's current height. Measuring that
+    // rectangle feeds the old node height back into computeSize and can make
+    // the node grow on every refresh.
+    const groupRows = Math.ceil(Math.max(MIN_GROUPS, getGroupCount(node)) / 2);
+    const groupHeight = groupRows * 28 + Math.max(0, groupRows - 1) * 5;
+    const resultHeight = Math.max(52, result.scrollHeight || 0);
+    const gap = 8;
+    const verticalPadding = 12;
+    return Math.ceil(groupHeight + gap + resultHeight + verticalPadding);
+}
+
+function refreshNodeSize(node) {
+    const widget = node.zzSwitchPairDomWidget;
+    if (!widget) return;
+
+    const widgetHeight = getControlsHeight(node);
+    const width = node.size?.[0] || 220;
+    widget.computeSize = () => [width, widgetHeight];
     widget.options = widget.options || {};
     widget.options.getMinHeight = () => widgetHeight;
     widget.options.getMaxHeight = () => widgetHeight;
 
     if (typeof node.computeSize === "function" && typeof node.setSize === "function") {
         const computed = node.computeSize();
-        const width = node.size?.[0] || computed[0];
-        if (computed?.[1] > 0) node.setSize([width, computed[1]]);
+        // computeSize() includes the input rows as well as this DOM widget.
+        // Keep the current width and let LiteGraph calculate the full node
+        // height from the widget's intrinsic content height.
+        if (Array.isArray(computed) && Number.isFinite(computed[1]) && computed[1] > 0) {
+            node.setSize([width, computed[1]]);
+        }
     }
     node.setDirtyCanvas(true, true);
 }
@@ -184,7 +205,7 @@ function ensureDomWidget(node) {
     const root = document.createElement("div");
     root.className = "zz-switch-pair-controls";
     root.style.cssText =
-        "display:flex;flex-direction:column;gap:8px;width:100%;box-sizing:border-box;padding:6px 2px;color:var(--input-text,var(--fg-color,#ddd));font-size:12px;";
+        "display:flex;flex-direction:column;gap:8px;width:100%;height:auto;min-height:0;align-self:flex-start;box-sizing:border-box;padding:6px 2px;color:var(--input-text,var(--fg-color,#ddd));font-size:12px;";
 
     const groups = document.createElement("div");
     groups.style.cssText =
@@ -207,16 +228,16 @@ function ensureDomWidget(node) {
 
     const widget = node.addDOMWidget("zz_switch_pair_controls", "div", root, {
         hideOnZoom: false,
-        getMinHeight: () => root.scrollHeight,
-        getMaxHeight: () => root.scrollHeight,
+        getMinHeight: () => getControlsHeight(node),
+        getMaxHeight: () => getControlsHeight(node),
     });
     if (widget) {
         widget.serialize = false;
         widget.options = widget.options || {};
         widget.options.serialize = false;
-        widget.options.getMinHeight = () => root.scrollHeight + 12;
-        widget.options.getMaxHeight = () => root.scrollHeight + 12;
-        widget.computeSize = () => [node.size?.[0] || 220, root.scrollHeight + 12];
+        widget.options.getMinHeight = () => getControlsHeight(node);
+        widget.options.getMaxHeight = () => getControlsHeight(node);
+        widget.computeSize = () => [node.size?.[0] || 220, getControlsHeight(node)];
     }
 
     node.zzSwitchPairRoot = root;
@@ -291,16 +312,29 @@ function selectGroup(node, group) {
 
 function pairFromPayload(payload) {
     if (payload && !Array.isArray(payload) && typeof payload === "object") {
-        const a = Number(payload.a ?? payload.A ?? payload.value_a);
-        const b = Number(payload.b ?? payload.B ?? payload.value_b);
-        if (Number.isFinite(a) && Number.isFinite(b)) return [a, b];
+        const aValue = payload.a ?? payload.A ?? payload.value_a ?? payload.output_a;
+        const bValue = payload.b ?? payload.B ?? payload.value_b ?? payload.output_b;
+        const a = Number(aValue);
+        const b = Number(bValue);
+        if (aValue != null && bValue != null && Number.isFinite(a) && Number.isFinite(b)) {
+            return [a, b];
+        }
     }
-    if (!Array.isArray(payload)) return null;
-    const pair = Array.isArray(payload[0]) ? payload[0] : payload;
-    if (pair.length < 2) return null;
-    const a = Number(pair[0]);
-    const b = Number(pair[1]);
-    return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null;
+
+    if (Array.isArray(payload)) {
+        // ComfyUI UI payloads commonly wrap values in one or more arrays.
+        // Accept [A, B], [[A, B]], and deeper list wrappers.
+        if (payload.length >= 2 && !Array.isArray(payload[0]) && !Array.isArray(payload[1])) {
+            const a = Number(payload[0]);
+            const b = Number(payload[1]);
+            if (Number.isFinite(a) && Number.isFinite(b)) return [a, b];
+        }
+        for (const item of payload) {
+            const pair = pairFromPayload(item);
+            if (pair) return pair;
+        }
+    }
+    return null;
 }
 
 function pairFromText(textPayload) {
