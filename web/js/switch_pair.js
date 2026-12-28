@@ -1,86 +1,41 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
-const DEBUG_PREFIX = "[ZZ Switch Pair Debug]";
-let debugListenersInstalled = false;
+let executedFallbackInstalled = false;
 
-function debugLog(stage, details) {
-    console.log(DEBUG_PREFIX, stage, details ?? "");
-}
+function installExecutedFallback() {
+    if (executedFallbackInstalled) return;
+    executedFallbackInstalled = true;
 
-function installExecutionDebugListeners() {
-    if (debugListenersInstalled) return;
-    debugListenersInstalled = true;
-    debugLog("diagnostics installed", { appGraphAvailable: Boolean(app.graph), apiAvailable: Boolean(api?.addEventListener) });
+    api.addEventListener("executed", event => {
+        const detail = event?.detail;
+        const rawNodeId = detail?.display_node ?? detail?.node;
+        const numericNodeId = Number(rawNodeId);
+        const graphNode = Number.isFinite(numericNodeId)
+            ? app.graph?.getNodeById?.(numericNodeId)
+            : null;
 
-    for (const eventName of ["execution_start", "executing", "executed", "execution_success", "execution_error"]) {
-        api.addEventListener(eventName, event => {
-            const detail = event?.detail;
-            if (eventName === "executed") {
-                const rawNodeId = detail?.display_node ?? detail?.node;
-                const numericNodeId = Number(rawNodeId);
-                const graphNode = Number.isFinite(numericNodeId)
-                    ? app.graph?.getNodeById?.(numericNodeId)
-                    : null;
-                debugLog("global executed event", {
-                    node: detail?.node,
-                    display_node: detail?.display_node,
-                    prompt_id: detail?.prompt_id,
-                    workflow_id: detail?.workflow_id,
-                    currentGraphId: app.graph?.id,
-                    graphNodeFound: Boolean(graphNode),
-                    graphNodeType: graphNode?.comfyClass,
-                    isSwitchPair: graphNode?.comfyClass === NODE_NAME,
-                    output: detail?.output,
-                });
+        // Let ComfyUI's own executed listener run first. If it skips
+        // node.onExecuted, recover only for this exact active graph/node.
+        if (
+            graphNode?.comfyClass !== NODE_NAME ||
+            String(detail?.workflow_id ?? "") !== String(app.graph?.id ?? "")
+        ) {
+            return;
+        }
 
-                // Let ComfyUI's own executed listener run first. If it skips
-                // node.onExecuted, recover only for this exact active graph/node.
-                if (
-                    graphNode?.comfyClass === NODE_NAME &&
-                    String(detail?.workflow_id ?? "") === String(app.graph?.id ?? "")
-                ) {
-                    setTimeout(() => {
-                        if (graphNode.zzSwitchPairLastOutputPayload === detail.output) {
-                            debugLog("native callback handled output; fallback skipped", {
-                                id: graphNode.id,
-                                prompt_id: detail.prompt_id,
-                            });
-                            return;
-                        }
+        setTimeout(() => {
+            if (graphNode.zzSwitchPairLastOutputPayload === detail.output) return;
 
-                        const pair = readExecutionPair(detail.output);
-                        debugLog("native callback missing; guarded fallback", {
-                            id: graphNode.id,
-                            prompt_id: detail.prompt_id,
-                            pair,
-                            output: detail.output,
-                        });
-                        if (!pair) return;
+            const pair = readExecutionPair(detail.output);
+            if (!pair) return;
 
-                        graphNode.zzSwitchPairLastOutput = pair;
-                        graphNode.zzSwitchPairLastOutputPayload = detail.output;
-                        updateResult(graphNode);
-                        graphNode.setDirtyCanvas(true, true);
-                        debugLog("guarded fallback updated DOM", {
-                            id: graphNode.id,
-                            pair,
-                            status: graphNode.zzSwitchPairResultElements?.status?.textContent,
-                            outputA: graphNode.zzSwitchPairResultElements?.valueA?.textContent,
-                            outputB: graphNode.zzSwitchPairResultElements?.valueB?.textContent,
-                        });
-                    }, 0);
-                }
-            } else {
-                debugLog("global " + eventName + " event", {
-                    node: detail?.node,
-                    prompt_id: detail?.prompt_id,
-                    workflow_id: detail?.workflow_id,
-                    detail,
-                });
-            }
-        });
-    }
+            graphNode.zzSwitchPairLastOutput = pair;
+            graphNode.zzSwitchPairLastOutputPayload = detail.output;
+            updateResult(graphNode);
+            graphNode.setDirtyCanvas(true, true);
+        }, 0);
+    });
 }
 
 const NODE_NAME = "ZZSwitchPair";
@@ -489,42 +444,15 @@ function setupNode(node) {
         const previousOnExecuted = node.onExecuted;
         node.onExecuted = function(message) {
             this.zzSwitchPairLastOutputPayload = message;
-            debugLog("node.onExecuted ENTER", {
-                id: this.id,
-                comfyClass: this.comfyClass,
-                payload: message,
-            });
             if (typeof previousOnExecuted === "function") {
-                try {
-                    previousOnExecuted.call(this, message);
-                } catch (error) {
-                    console.error(DEBUG_PREFIX, "previous onExecuted threw", {
-                        id: this.id,
-                        error,
-                        stack: error?.stack,
-                    });
-                }
+                previousOnExecuted.call(this, message);
             }
             const pair = readExecutionPair(message);
-            debugLog("payload parsed", { id: this.id, pair, payload: message });
             if (pair) {
                 this.zzSwitchPairLastOutput = pair;
                 updateResult(this);
                 this.setDirtyCanvas(true, true);
-                debugLog("DOM result updated", {
-                    id: this.id,
-                    pair,
-                    status: this.zzSwitchPairResultElements?.status?.textContent,
-                    outputA: this.zzSwitchPairResultElements?.valueA?.textContent,
-                    outputB: this.zzSwitchPairResultElements?.valueB?.textContent,
-                });
-            } else {
-                console.warn(DEBUG_PREFIX, "node.onExecuted received payload but no A/B pair could be parsed.", {
-                    id: this.id,
-                    payload: message,
-                });
             }
-            debugLog("node.onExecuted EXIT", { id: this.id });
         };
     }
 
@@ -540,7 +468,7 @@ app.registerExtension({
     name: "ComfyUI-ZZ.SwitchPair",
 
     async setup() {
-        installExecutionDebugListeners();
+        installExecutedFallback();
     },
 
     async nodeCreated(node) {
