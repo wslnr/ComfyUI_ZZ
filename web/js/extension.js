@@ -961,3 +961,321 @@ app.registerExtension({
     },
 
 });
+
+
+// ============================================================
+// ZZ Switch Pair
+//
+// Dynamic INT input pairs are named value_a_N / value_b_N.
+// The hidden selected_group widget persists the selected group.
+// ============================================================
+
+const SWITCH_PAIR_NODE_NAME = "ZZSwitchPair";
+const SWITCH_PAIR_MIN_GROUPS = 2;
+
+function switchPairInputName(kind, group) {
+    return "value_" + kind + "_" + group;
+}
+
+function switchPairGetInput(node, name) {
+    return node.inputs?.find(input => input.name === name);
+}
+
+function switchPairGroupCount(node) {
+    let highest = 0;
+    for (const input of node.inputs || []) {
+        const match = /^(?:value_a|value_b)_(\d+)$/.exec(input.name || "");
+        if (match) {
+            highest = Math.max(highest, Number(match[1]));
+        }
+    }
+    return highest;
+}
+
+function switchPairInputConnected(node, name) {
+    const input = switchPairGetInput(node, name);
+    return Boolean(input && input.link != null);
+}
+
+function switchPairSelectedWidget(node) {
+    return node.widgets?.find(widget => widget.name === "selected_group");
+}
+
+function switchPairSelectedGroup(node) {
+    const widget = switchPairSelectedWidget(node);
+    const value = Number(widget?.value ?? 1);
+    return Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 1;
+}
+
+function switchPairSetSelectedGroup(node, group) {
+    const widget = switchPairSelectedWidget(node);
+    if (!widget) {
+        return;
+    }
+
+    const count = Math.max(SWITCH_PAIR_MIN_GROUPS, switchPairGroupCount(node));
+    widget.value = Math.max(1, Math.min(count, Number(group) || 1));
+
+    if (typeof widget.callback === "function") {
+        widget.callback(widget.value);
+    }
+
+    node.zzSwitchPairLastOutput = null;
+    switchPairUpdateGroupButtonLabels(node);
+    switchPairUpdateResultWidgets(node);
+    node.setDirtyCanvas(true, true);
+}
+
+function switchPairMarkFrontendOnly(widget) {
+    if (!widget) {
+        return;
+    }
+    widget.serialize = false;
+    widget.options = widget.options || {};
+    widget.options.serialize = false;
+}
+
+function switchPairRemoveUiWidgets(node) {
+    const remove = (node.widgets || []).filter(widget =>
+        widget.zzSwitchPairWidgetType === "group_button" ||
+        widget.zzSwitchPairWidgetType === "result"
+    );
+
+    for (const widget of remove) {
+        const index = node.widgets.indexOf(widget);
+        if (index >= 0) {
+            node.widgets.splice(index, 1);
+        }
+    }
+
+    node.zzSwitchPairGroupButtons = [];
+    node.zzSwitchPairResultWidgets = null;
+}
+
+function switchPairUpdateGroupButtonLabels(node) {
+    const selected = switchPairSelectedGroup(node);
+    for (const item of node.zzSwitchPairGroupButtons || []) {
+        item.widget.label = item.group === selected
+            ? "✓ Group " + item.group + " · Selected"
+            : "Select Group " + item.group;
+    }
+}
+
+function switchPairUpdateResultWidgets(node) {
+    const widgets = node.zzSwitchPairResultWidgets;
+    if (!widgets) {
+        return;
+    }
+
+    const result = node.zzSwitchPairLastOutput;
+    widgets.status.value = result ? "Executed" : "Waiting for execution";
+    widgets.valueA.value = result ? String(result[0]) : "—";
+    widgets.valueB.value = result ? String(result[1]) : "—";
+}
+
+function switchPairCreateUiWidgets(node) {
+    switchPairRemoveUiWidgets(node);
+
+    const count = Math.max(SWITCH_PAIR_MIN_GROUPS, switchPairGroupCount(node));
+    node.zzSwitchPairGroupButtons = [];
+
+    for (let group = 1; group <= count; group += 1) {
+        const widget = node.addWidget(
+            "button",
+            "Select Group " + group,
+            null,
+            () => switchPairSetSelectedGroup(node, group)
+        );
+        widget.zzSwitchPairWidgetType = "group_button";
+        widget.zzSwitchPairGroup = group;
+        switchPairMarkFrontendOnly(widget);
+        node.zzSwitchPairGroupButtons.push({ group, widget });
+    }
+
+    const status = node.addWidget(
+        "text",
+        "Execution Result",
+        "Waiting for execution",
+        () => {}
+    );
+    const valueA = node.addWidget("text", "Output A", "—", () => {});
+    const valueB = node.addWidget("text", "Output B", "—", () => {});
+
+    for (const widget of [status, valueA, valueB]) {
+        widget.zzSwitchPairWidgetType = "result";
+        widget.disabled = true;
+        switchPairMarkFrontendOnly(widget);
+    }
+
+    node.zzSwitchPairResultWidgets = { status, valueA, valueB };
+    switchPairUpdateGroupButtonLabels(node);
+    switchPairUpdateResultWidgets(node);
+}
+
+function switchPairHideSelectionWidget(node) {
+    const widget = switchPairSelectedWidget(node);
+    if (!widget) {
+        return;
+    }
+
+    widget.hidden = true;
+    widget.options = widget.options || {};
+    widget.options.hidden = true;
+    widget.computeSize = () => [0, 0];
+}
+
+function switchPairSetInputLabels(node) {
+    for (const input of node.inputs || []) {
+        const match = /^(value_[ab])_(\d+)$/.exec(input.name || "");
+        if (!match) {
+            continue;
+        }
+
+        const group = Number(match[2]);
+        const valueName = match[1] === "value_a" ? "Value A" : "Value B";
+        input.label = "Group " + group + " · " + valueName;
+    }
+}
+
+function switchPairAddGroup(node, group) {
+    for (const kind of ["a", "b"]) {
+        const name = switchPairInputName(kind, group);
+        if (!switchPairGetInput(node, name)) {
+            node.addInput(name, "INT");
+        }
+    }
+    switchPairSetInputLabels(node);
+}
+
+function switchPairSyncInputs(node) {
+    if (node.zzSwitchPairSyncing) {
+        return;
+    }
+
+    node.zzSwitchPairSyncing = true;
+    try {
+        let count = Math.max(SWITCH_PAIR_MIN_GROUPS, switchPairGroupCount(node));
+        let highestConnected = 0;
+
+        for (let group = 1; group <= count; group += 1) {
+            const connected =
+                switchPairInputConnected(node, switchPairInputName("a", group)) ||
+                switchPairInputConnected(node, switchPairInputName("b", group));
+
+            if (connected) {
+                highestConnected = group;
+            }
+        }
+
+        // Keep exactly one empty pair after the last connected pair,
+        // with two pairs present at minimum.
+        const desiredCount = Math.max(
+            SWITCH_PAIR_MIN_GROUPS,
+            highestConnected + 1
+        );
+
+        for (let group = count + 1; group <= desiredCount; group += 1) {
+            switchPairAddGroup(node, group);
+        }
+
+        if (count > desiredCount) {
+            for (let index = node.inputs.length - 1; index >= 0; index -= 1) {
+                const input = node.inputs[index];
+                const match = /^(?:value_a|value_b)_(\d+)$/.exec(input.name || "");
+                if (match && Number(match[1]) > desiredCount) {
+                    node.removeInput(index);
+                }
+            }
+        }
+
+        count = Math.max(SWITCH_PAIR_MIN_GROUPS, switchPairGroupCount(node));
+        switchPairSetInputLabels(node);
+
+        const selectedWidget = switchPairSelectedWidget(node);
+        if (selectedWidget) {
+            const selected = switchPairSelectedGroup(node);
+            if (selected > count) {
+                selectedWidget.value = count;
+                if (typeof selectedWidget.callback === "function") {
+                    selectedWidget.callback(count);
+                }
+            }
+        }
+
+        if (node.zzSwitchPairLastGroupCount !== count) {
+            node.zzSwitchPairLastGroupCount = count;
+            node.zzSwitchPairLastOutput = null;
+            switchPairCreateUiWidgets(node);
+        } else {
+            switchPairUpdateGroupButtonLabels(node);
+        }
+
+        const computed = node.computeSize();
+        node.setSize([
+            Math.max(node.size?.[0] || 0, 260),
+            Math.max(computed?.[1] || 0, 180),
+        ]);
+        node.setDirtyCanvas(true, true);
+    } finally {
+        node.zzSwitchPairSyncing = false;
+    }
+}
+
+function switchPairSetupNode(node) {
+    if (node.zzSwitchPairSetupComplete) {
+        switchPairHideSelectionWidget(node);
+        switchPairSyncInputs(node);
+        return;
+    }
+
+    node.zzSwitchPairSetupComplete = true;
+    node.zzSwitchPairLastOutput = null;
+    switchPairHideSelectionWidget(node);
+
+    const previousConnectionsChange = node.onConnectionsChange;
+    node.onConnectionsChange = function(type, slot, connected, linkInfo, output) {
+        if (typeof previousConnectionsChange === "function") {
+            previousConnectionsChange.call(this, type, slot, connected, linkInfo, output);
+        }
+
+        // LiteGraph.INPUT is 1. Only input connections affect auto-growth.
+        if (type === 1) {
+            setTimeout(() => switchPairSyncInputs(this), 0);
+        }
+    };
+
+    const previousOnExecuted = node.onExecuted;
+    node.onExecuted = function(message) {
+        if (typeof previousOnExecuted === "function") {
+            previousOnExecuted.call(this, message);
+        }
+
+        const values = message?.zz_switch_pair?.[0];
+        if (Array.isArray(values) && values.length >= 2) {
+            this.zzSwitchPairLastOutput = [
+                Number(values[0]) || 0,
+                Number(values[1]) || 0,
+            ];
+            switchPairUpdateResultWidgets(this);
+            this.setDirtyCanvas(true, true);
+        }
+    };
+
+    switchPairSyncInputs(node);
+}
+
+app.registerExtension({
+    name: "ComfyUI-ZZ.SwitchPair",
+
+    async nodeCreated(node) {
+        if (node.comfyClass === SWITCH_PAIR_NODE_NAME) {
+            switchPairSetupNode(node);
+        }
+    },
+
+    async loadedGraphNode(node) {
+        if (node.comfyClass === SWITCH_PAIR_NODE_NAME) {
+            switchPairSetupNode(node);
+        }
+    },
+});
