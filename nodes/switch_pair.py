@@ -64,6 +64,7 @@ class ZZSwitchPair:
                         "default": 1,
                         "min": 1,
                         "max": 1000,
+                        "socketless": True,
                         "tooltip": "Choose a group with the buttons below.",
                     },
                 ),
