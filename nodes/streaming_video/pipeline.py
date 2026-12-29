@@ -15,17 +15,6 @@ import uuid
 from fractions import Fraction
 from pathlib import Path
 
-import numpy as np
-import torch
-import torch.nn.functional as F
-
-import folder_paths
-import comfy.model_management as mm
-import comfy.sample
-import comfy.utils
-
-from .rife_arch import IFNet
-
 
 def _ffmpeg() -> str:
     path = os.environ.get("VHS_FORCE_FFMPEG_PATH") or shutil.which("ffmpeg")
@@ -90,6 +79,8 @@ class _FrameReader:
         )
 
     def __iter__(self):
+        import numpy as np
+        import torch
         while True:
             raw = self.proc.stdout.read(self.frame_bytes)
             if not raw:
@@ -132,6 +123,9 @@ def _scan_video(path: str, width: int, height: int, keep_keyframes: bool):
 
 
 def _sample_relayvsr(model, keyframes, frame_count, width, height, seed):
+    import torch
+    import comfy.model_management as mm
+    import comfy.sample
     import comfy.ldm.wan.model_vsr as model_vsr
     diffusion_model = model.model.diffusion_model
     indices = model_vsr.relay_keyframes(frame_count)
@@ -154,6 +148,9 @@ def _sample_relayvsr(model, keyframes, frame_count, width, height, seed):
 
 
 def _relayvsr_stream(path, frame_count, width, height, samples, indices, vae, detail):
+    import torch
+    import torch.nn.functional as F
+    import comfy.model_management as mm
     decoder = vae.first_stage_model
     if not hasattr(decoder, "prepare_condition") or not hasattr(decoder, "decode_frame"):
         raise ValueError("The connected VAE is not a RelayVSR Flash VAE.")
@@ -221,6 +218,10 @@ def _relayvsr_stream(path, frame_count, width, height, samples, indices, vae, de
 
 
 def _load_rife(checkpoint: str, dtype_name: str):
+    import torch
+    import folder_paths
+    import comfy.model_management as mm
+    from .rife_arch import IFNet
     candidate = Path(checkpoint).expanduser()
     if not candidate.is_file():
         model_dirs = []
@@ -249,6 +250,7 @@ def _load_rife(checkpoint: str, dtype_name: str):
 
 
 def _interpolate(model, device, dtype, first, second, timestep):
+    import torch
     a = first.permute(2, 0, 1).unsqueeze(0).to(device=device, dtype=dtype).div_(255.0)
     b = second.permute(2, 0, 1).unsqueeze(0).to(device=device, dtype=dtype).div_(255.0)
     t = torch.tensor([timestep], device=device, dtype=dtype).view(1, 1, 1, 1)
@@ -330,6 +332,10 @@ class ZZStreamingVideoEnhance:
         rife_checkpoint, rife_precision, codec, crf, preset, filename_prefix,
         seed, model=None, vae=None,
     ):
+        import torch
+        import folder_paths
+        import comfy.model_management as mm
+
         if hasattr(video, "get_stream_source"):
             source_path = video.get_stream_source()
         elif isinstance(video, str):
