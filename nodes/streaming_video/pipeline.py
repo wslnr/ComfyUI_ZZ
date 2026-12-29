@@ -228,11 +228,12 @@ def _load_rife(checkpoint: str, dtype_name: str):
     except Exception as exc:
         available = [
             name for name in folder_paths.get_filename_list("frame_interpolation")
-            if name.lower().endswith(".pth")
+            if name.lower().endswith((".pth", ".safetensors"))
         ]
         if not available:
             raise FileNotFoundError(
-                "No RIFE .pth checkpoints were found in ComfyUI/models/frame_interpolation/."
+                "No RIFE .pth or .safetensors checkpoints were found in "
+                "ComfyUI/models/frame_interpolation/."
             ) from exc
         raise FileNotFoundError(
             f"Frame interpolation checkpoint is no longer available: {checkpoint}. "
@@ -242,7 +243,16 @@ def _load_rife(checkpoint: str, dtype_name: str):
     device = mm.get_torch_device()
     dtype = {"float32": torch.float32, "float16": torch.float16}[dtype_name]
     model = IFNet(arch_ver="4.26")
-    state = torch.load(candidate, map_location="cpu", weights_only=True)
+    if candidate.lower().endswith(".safetensors"):
+        try:
+            from safetensors.torch import load_file
+        except ImportError as exc:
+            raise RuntimeError(
+                "Loading .safetensors RIFE checkpoints requires the safetensors package."
+            ) from exc
+        state = load_file(candidate, device="cpu")
+    else:
+        state = torch.load(candidate, map_location="cpu", weights_only=True)
     if isinstance(state, dict) and "state_dict" in state:
         state = state["state_dict"]
     state = {key.removeprefix("module."): value for key, value in state.items()}
@@ -303,15 +313,16 @@ class ZZStreamingVideoEnhance:
 
         rife_checkpoints = [
             name for name in folder_paths.get_filename_list("frame_interpolation")
-            if name.lower().endswith(".pth")
+            if name.lower().endswith((".pth", ".safetensors"))
         ]
         return {
             "required": {
                 "upscale": ("BOOLEAN", {"default": True}),
                 "interpolate": ("BOOLEAN", {"default": True}),
                 "target_fps": ("FLOAT", {"default": 60.0, "min": 1.0, "max": 240.0, "step": 1.0}),
+                "fps": ("FLOAT", {"default": 24.0, "min": 0.1, "max": 240.0, "step": 0.1, "tooltip": "Source frame rate for IMAGE frames input. This is not the target output FPS."}),
                 "detail": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01}),
-                "rife_checkpoint": (rife_checkpoints, {"tooltip": "Select a RIFE .pth checkpoint from ComfyUI/models/frame_interpolation/."}),
+                "rife_checkpoint": (rife_checkpoints, {"tooltip": "Select a RIFE 4.26 .pth or .safetensors checkpoint from ComfyUI/models/frame_interpolation/."}),
                 "rife_precision": (["float16", "float32"], {"default": "float16"}),
                 "codec": (["libx264", "libx265"], {"default": "libx264"}),
                 "crf": ("INT", {"default": 18, "min": 0, "max": 51, "step": 1}),
@@ -323,7 +334,6 @@ class ZZStreamingVideoEnhance:
                 "video": ("VIDEO", {"tooltip": "Takes priority over frames, audio and fps when connected."}),
                 "frames": ("IMAGE", {"tooltip": "IMAGE batch input used when video is not connected."}),
                 "audio": ("AUDIO", {"tooltip": "Optional audio for frames input; ignored when video is connected."}),
-                "fps": ("FLOAT", {"default": 24.0, "min": 0.1, "max": 240.0, "step": 0.1, "tooltip": "Source frame rate for frames input."}),
                 "model": ("MODEL",),
                 "vae": ("VAE",),
             },
