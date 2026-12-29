@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import uuid
+from collections.abc import Mapping
 from fractions import Fraction
 from pathlib import Path
 
@@ -82,8 +83,10 @@ def _write_audio_wav(audio, path: str) -> None:
     import wave
     import numpy as np
 
-    if not isinstance(audio, dict) or "waveform" not in audio or "sample_rate" not in audio:
-        raise ValueError("audio must be a ComfyUI AUDIO object with waveform and sample_rate.")
+    if not isinstance(audio, Mapping) or "waveform" not in audio or "sample_rate" not in audio:
+        raise ValueError(
+            "audio must be a ComfyUI AUDIO mapping with waveform and sample_rate."
+        )
     waveform = audio["waveform"]
     sample_rate = int(audio["sample_rate"])
     if sample_rate <= 0:
