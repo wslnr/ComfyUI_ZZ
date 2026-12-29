@@ -55,7 +55,7 @@ def warp(tenInput, tenFlow):
         g = g.to(tenInput.dtype)
 
     padding_mode = "border"
-    if device.type == "mps":
+    if tenFlow.device.type == "mps":
         # https://github.com/pytorch/pytorch/issues/125098
         padding_mode = "zeros"
         g = g.clamp(-1, 1)
