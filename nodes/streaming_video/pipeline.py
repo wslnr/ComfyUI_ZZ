@@ -307,7 +307,6 @@ class ZZStreamingVideoEnhance:
         ]
         return {
             "required": {
-                "video": ("VIDEO", {"tooltip": "Connect ComfyUI Load Video. The node reads its source file frame by frame; video trims are not applied."}),
                 "upscale": ("BOOLEAN", {"default": True}),
                 "interpolate": ("BOOLEAN", {"default": True}),
                 "target_fps": ("FLOAT", {"default": 60.0, "min": 1.0, "max": 240.0, "step": 1.0}),
@@ -321,12 +320,17 @@ class ZZStreamingVideoEnhance:
                 "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff}),
             },
             "optional": {
+                "video": ("VIDEO", {"tooltip": "Takes priority over frames, audio and fps when connected."}),
+                "frames": ("IMAGE", {"tooltip": "IMAGE batch input used when video is not connected."}),
+                "audio": ("AUDIO", {"tooltip": "Optional audio for frames input; ignored when video is connected."}),
+                "fps": ("FLOAT", {"default": 24.0, "min": 0.1, "max": 240.0, "step": 0.1, "tooltip": "Source frame rate for frames input."}),
                 "model": ("MODEL",),
                 "vae": ("VAE",),
             },
         }
 
-    RETURN_TYPES = ()
+    RETURN_TYPES = ("FLOAT", "INT", "INT")
+    RETURN_NAMES = ("fps", "width", "height")
     FUNCTION = "run"
     CATEGORY = "ZZ/Video"
     OUTPUT_NODE = True
@@ -336,23 +340,49 @@ class ZZStreamingVideoEnhance:
     )
 
     def run(
-        self, video, upscale, interpolate, target_fps, detail,
+        self, upscale, interpolate, target_fps, detail,
         rife_checkpoint, rife_precision, codec, crf, preset, filename_prefix,
-        seed, model=None, vae=None,
+        seed, video=None, frames=None, audio=None, fps=24.0, model=None, vae=None,
+    ):
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="zz_streaming_video_") as temp_dir:
+            return self._run_impl(
+                upscale, interpolate, target_fps, detail, rife_checkpoint,
+                rife_precision, codec, crf, preset, filename_prefix, seed,
+                video, frames, audio, fps, model, vae, temp_dir,
+            )
+
+    def _run_impl(
+        self, upscale, interpolate, target_fps, detail,
+        rife_checkpoint, rife_precision, codec, crf, preset, filename_prefix,
+        seed, video, frames, audio, fps, model, vae, temp_dir,
     ):
         import torch
         import folder_paths
         import comfy.model_management as mm
 
-        if hasattr(video, "get_stream_source"):
-            source_path = video.get_stream_source()
-        elif isinstance(video, str):
-            source_path = video
+        audio_input_path = None
+        if video is not None:
+            if hasattr(video, "get_stream_source"):
+                source_path = video.get_stream_source()
+            elif isinstance(video, str):
+                source_path = video
+            else:
+                raise ValueError("The connected VIDEO does not provide a supported stream source.")
+            if not isinstance(source_path, (str, os.PathLike)):
+                raise ValueError("This node requires a file-backed VIDEO source; in-memory video buffers are not supported.")
+            path = os.path.abspath(os.path.expanduser(os.fspath(source_path)))
+            if not os.path.isfile(path):
+                raise ValueError(f"Video source file does not exist: {path}")
+            audio_input_path = path
+        elif frames is not None:
+            path = os.path.join(temp_dir, "frames_input.mkv")
+            _write_frames_video(frames, fps, path)
+            if audio is not None:
+                audio_input_path = os.path.join(temp_dir, "frames_audio.wav")
+                _write_audio_wav(audio, audio_input_path)
         else:
-            raise ValueError("Connect a file-backed VIDEO from ComfyUI Load Video.")
-        path = os.path.abspath(os.path.expanduser(str(source_path)))
-        if not os.path.isfile(path):
-            raise ValueError(f"Video source file does not exist: {path}")
+            raise ValueError("Connect either video or frames. When both are connected, video takes priority.")
         if not upscale and not interpolate:
             raise ValueError("Enable at least one operation: upscale or interpolate.")
         if upscale and (model is None or vae is None):
@@ -393,11 +423,15 @@ class ZZStreamingVideoEnhance:
             _ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
             "-f", "rawvideo", "-pix_fmt", "rgb24",
             "-s", f"{output_width}x{output_height}", "-framerate", f"{output_fps:.12g}",
-            "-i", "-", "-i", path, "-map", "0:v:0", "-map", "1:a?",
+            "-i", "-", "-map", "0:v:0",
             "-c:v", codec, "-crf", str(crf), "-preset", preset,
-            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-            "-movflags", "+faststart", "-t", f"{frame_count / source_fps:.12g}", partial_path,
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         ]
+        if audio_input_path is not None:
+            ffmpeg_args.extend(["-i", audio_input_path, "-map", "1:a?", "-c:a", "aac", "-b:a", "192k"])
+        else:
+            ffmpeg_args.append("-an")
+        ffmpeg_args.extend(["-t", f"{frame_count / source_fps:.12g}", partial_path])
         encoder = subprocess.Popen(ffmpeg_args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         written = 0
         try:
@@ -445,7 +479,8 @@ class ZZStreamingVideoEnhance:
             "ui": {
                 "images": [{"filename": filename, "subfolder": subfolder, "type": "output"}],
                 "animated": (True,),
-            }
+            },
+            "result": (float(output_fps), int(output_width), int(output_height)),
         }
 
 
