@@ -547,7 +547,14 @@ class ZZStreamingVideoEnhance:
         else:
             ffmpeg_args.append("-an")
         ffmpeg_args.extend(["-t", f"{frame_count / source_fps:.12g}", partial_path])
-        encoder = subprocess.Popen(ffmpeg_args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        # Keep FFmpeg diagnostics in a file instead of a PIPE. If FFmpeg exits
+        # early, Windows may report EINVAL while writing to its closed stdin;
+        # a PIPE can also deadlock when stderr fills before we start reading it.
+        stderr_path = os.path.join(temp_dir, "final_encoder_stderr.log")
+        stderr_file = open(stderr_path, "w+b")
+        encoder = subprocess.Popen(
+            ffmpeg_args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=stderr_file
+        )
         written = 0
         try:
             if interpolate:
@@ -564,13 +571,34 @@ class ZZStreamingVideoEnhance:
                             f"Output frame is {frame.shape[1]}x{frame.shape[0]}, expected at least "
                             f"{output_width}x{output_height}."
                         )
-                    frame = frame[:output_height, :output_width]
-                    encoder.stdin.write(frame.contiguous().numpy().tobytes())
+                    frame = frame[:output_height, :output_width].contiguous()
+                    if frame.ndim != 3 or frame.shape[2] != 3:
+                        raise RuntimeError(
+                            f"FFmpeg expects RGB frames with shape [H, W, 3]; "
+                            f"received {tuple(frame.shape)}."
+                        )
+                    try:
+                        encoder.stdin.write(frame.numpy().tobytes())
+                    except OSError as exc:
+                        if encoder.stdin and not encoder.stdin.closed:
+                            encoder.stdin.close()
+                        return_code = encoder.wait()
+                        stderr_file.flush()
+                        stderr_file.seek(0)
+                        stderr = stderr_file.read().decode("utf-8", errors="replace")
+                        raise RuntimeError(
+                            f"FFmpeg stopped while receiving output frame {written + 1}/"
+                            f"{frame_count if not interpolate else 'interpolated'} "
+                            f"(exit code {return_code}). FFmpeg stderr: {stderr[-4000:] or '<empty>'}"
+                        ) from exc
                     written += 1
             encoder.stdin.close()
-            stderr = encoder.stderr.read().decode("utf-8", errors="replace")
-            if encoder.wait() != 0:
-                raise RuntimeError(f"FFmpeg encoding failed: {stderr[-2000:]}")
+            return_code = encoder.wait()
+            stderr_file.flush()
+            stderr_file.seek(0)
+            stderr = stderr_file.read().decode("utf-8", errors="replace")
+            if return_code != 0:
+                raise RuntimeError(f"FFmpeg encoding failed (exit code {return_code}): {stderr[-4000:]}")
             if written == 0:
                 raise RuntimeError("No output frames were encoded.")
             os.replace(partial_path, final_path)
@@ -588,6 +616,7 @@ class ZZStreamingVideoEnhance:
                 reader.close()
             if encoder.stdin and not encoder.stdin.closed:
                 encoder.stdin.close()
+            stderr_file.close()
             if rife is not None:
                 del rife
         return {
