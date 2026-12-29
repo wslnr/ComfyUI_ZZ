@@ -581,7 +581,12 @@ class ZZStreamingVideoEnhance:
                         encoder.stdin.write(frame.numpy().tobytes())
                     except OSError as exc:
                         if encoder.stdin and not encoder.stdin.closed:
-                            encoder.stdin.close()
+                            try:
+                                encoder.stdin.close()
+                            except OSError:
+                                pass
+                        if encoder.poll() is None:
+                            encoder.kill()
                         return_code = encoder.wait()
                         stderr_file.flush()
                         stderr_file.seek(0)
