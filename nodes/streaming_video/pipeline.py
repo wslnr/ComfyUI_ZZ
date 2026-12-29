@@ -394,10 +394,14 @@ class ZZStreamingVideoEnhance:
             with torch.inference_mode():
                 for frame in output_stream:
                     mm.throw_exception_if_processing_interrupted()
-                    if frame.shape[1] != output_width or frame.shape[0] != output_height:
+                    # yuv420p requires even dimensions. Crop at most one edge
+                    # pixel when the source has an odd width or height.
+                    if frame.shape[1] < output_width or frame.shape[0] < output_height:
                         raise RuntimeError(
-                            f"Output frame is {frame.shape[1]}x{frame.shape[0]}, expected {output_width}x{output_height}."
+                            f"Output frame is {frame.shape[1]}x{frame.shape[0]}, expected at least "
+                            f"{output_width}x{output_height}."
                         )
+                    frame = frame[:output_height, :output_width]
                     encoder.stdin.write(frame.contiguous().numpy().tobytes())
                     written += 1
             encoder.stdin.close()
