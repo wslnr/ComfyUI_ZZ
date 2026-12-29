@@ -335,8 +335,8 @@ class ZZStreamingVideoEnhance:
     CATEGORY = "ZZ/Video"
     OUTPUT_NODE = True
     DESCRIPTION = (
-        "Bounded-memory video enhancement. RelayVSR and RIFE are independently optional; "
-        "the output is streamed directly to FFmpeg without an intermediate video or IMAGE batch."
+        "Bounded-memory video enhancement from VIDEO or IMAGE/AUDIO inputs. "
+        "Frames are staged to a temporary lossless file; enhanced output is streamed to FFmpeg."
     )
 
     def run(
@@ -361,6 +361,11 @@ class ZZStreamingVideoEnhance:
         import folder_paths
         import comfy.model_management as mm
 
+        if not upscale and not interpolate:
+            raise ValueError("Enable at least one operation: upscale or interpolate.")
+        if upscale and (model is None or vae is None):
+            raise ValueError("RelayVSR upscale requires both MODEL and matching RelayVSR Flash VAE inputs.")
+
         audio_input_path = None
         if video is not None:
             if hasattr(video, "get_stream_source"):
@@ -369,11 +374,18 @@ class ZZStreamingVideoEnhance:
                 source_path = video
             else:
                 raise ValueError("The connected VIDEO does not provide a supported stream source.")
-            if not isinstance(source_path, (str, os.PathLike)):
-                raise ValueError("This node requires a file-backed VIDEO source; in-memory video buffers are not supported.")
-            path = os.path.abspath(os.path.expanduser(os.fspath(source_path)))
-            if not os.path.isfile(path):
-                raise ValueError(f"Video source file does not exist: {path}")
+            if isinstance(source_path, (str, os.PathLike)):
+                path = os.path.abspath(os.path.expanduser(os.fspath(source_path)))
+                if not os.path.isfile(path):
+                    raise ValueError(f"Video source file does not exist: {path}")
+            elif hasattr(source_path, "read"):
+                path = os.path.join(temp_dir, "video_input.mkv")
+                source_path.seek(0)
+                with open(path, "wb") as output_file:
+                    shutil.copyfileobj(source_path, output_file)
+                source_path.seek(0)
+            else:
+                raise ValueError("The connected VIDEO does not provide a supported stream source.")
             audio_input_path = path
         elif frames is not None:
             path = os.path.join(temp_dir, "frames_input.mkv")
@@ -383,11 +395,6 @@ class ZZStreamingVideoEnhance:
                 _write_audio_wav(audio, audio_input_path)
         else:
             raise ValueError("Connect either video or frames. When both are connected, video takes priority.")
-        if not upscale and not interpolate:
-            raise ValueError("Enable at least one operation: upscale or interpolate.")
-        if upscale and (model is None or vae is None):
-            raise ValueError("RelayVSR upscale requires both MODEL and matching RelayVSR Flash VAE inputs.")
-
         width, height, source_fps, _ = _probe(path)
         frame_count, keyframes = _scan_video(path, width, height, keep_keyframes=upscale)
 
