@@ -24,9 +24,9 @@ Restart ComfyUI after installation.
 
 - **ZZ Streaming Video Enhance**
   - Combines optional RelayVSR super-resolution, optional RIFE 4.26 frame interpolation, and FFmpeg encoding in one output node.
-  - Connects directly to ComfyUI's **Load Video** `VIDEO` output. The node decodes the source file frame by frame; it does not create a full IMAGE batch or an intermediate MP4.
+  - Accepts either ComfyUI's **Load Video** `VIDEO` output or an `IMAGE` batch. When both are connected, `VIDEO` takes priority. For `IMAGE` input, the required `fps` value is the source frame rate (default 24); optional `AUDIO` is muxed into the result. The IMAGE batch is staged one frame at a time to a temporary lossless FFV1 file, not an intermediate lossy MP4. VIDEO input is decoded directly from its source file frame by frame.
   - RelayVSR requires its matching **MODEL** and **VAE** inputs. Its official one-step / CFG 1 / Euler / Simple sampling path is run internally; the Flash decoder keeps only one keyframe window in memory.
-  - RIFE is optional and loads only when interpolation is enabled. Download `rife426.pth` from [ComfyUI-Frame-Interpolation releases](https://github.com/Fannovel16/ComfyUI-Frame-Interpolation/releases/download/models/rife426.pth) and put it in `ComfyUI/models/rife/`, or enter its full path in **rife_checkpoint**. The node does not silently download weights.
+  - RIFE is optional and loads only when interpolation is enabled. Download a RIFE 4.26 checkpoint (`.pth` or `.safetensors`) and put it in `ComfyUI/models/frame_interpolation/`. Select the checkpoint from **rife_checkpoint**; the node discovers files in ComfyUI's `frame_interpolation` model category and does not accept an arbitrary filesystem path or silently download weights. The checkpoint must contain weights compatible with the bundled RIFE 4.26 architecture.
   - The two operations can be enabled independently. At least one must be enabled. When both are enabled, RIFE runs on the RelayVSR output frames.
   - H.264 (`libx264`) and H.265 (`libx265`) software encoding are available. **CRF** is a manually entered value; preset controls encoder speed/compression tradeoff. Source audio is re-encoded to AAC.
   - Output is streamed directly to FFmpeg. Only the RelayVSR keyframes, one decode window, and one RIFE frame pair are retained; output frames are not accumulated in RAM.
