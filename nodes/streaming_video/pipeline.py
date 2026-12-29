@@ -358,10 +358,10 @@ def _load_rife(checkpoint: str, dtype_name: str):
     # Some RIFE 4.26 checkpoints serialize the five IFNet blocks through a
     # ModuleList ("blocks.0" ... "blocks.4"), while this implementation names
     # the same modules individually ("block0" ... "block4").
-    if any(re.match(r"^blocks\\.\\d+\\.", key) for key in state):
+    if any(re.match(r"^blocks\.\d+\.", key) for key in state):
         remapped_state = {}
         for key, value in state.items():
-            match = re.match(r"^blocks\\.(\\d+)\\.(.*)$", key)
+            match = re.match(r"^blocks\.(\d+)\.(.*)$", key)
             mapped_key = f"block{match.group(1)}.{match.group(2)}" if match else key
             if mapped_key in remapped_state:
                 raise RuntimeError(
