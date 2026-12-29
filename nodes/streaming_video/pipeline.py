@@ -29,6 +29,79 @@ def _ffmpeg() -> str:
     return path
 
 
+def _write_frames_video(frames, fps: float, path: str) -> tuple[int, int, int]:
+    """Write a ComfyUI IMAGE batch to a temporary FFV1 video one frame at a time."""
+    import math
+    import numpy as np
+
+    fps = float(fps)
+    if not math.isfinite(fps) or fps <= 0:
+        raise ValueError(f"Input FPS must be a finite positive number; received {fps!r}.")
+
+    if not hasattr(frames, "shape") or len(frames.shape) != 4:
+        raise ValueError("frames must be a ComfyUI IMAGE batch with shape [B, H, W, C].")
+    frame_count, height, width, channels = map(int, frames.shape)
+    if frame_count < 1 or height < 1 or width < 1 or channels not in (3, 4):
+        raise ValueError(f"Unsupported IMAGE batch shape: {tuple(frames.shape)}.")
+
+    encoder = subprocess.Popen(
+        [
+            _ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
+            "-framerate", f"{fps:.12g}", "-i", "-",
+            "-an", "-c:v", "ffv1", "-level", "3", "-pix_fmt", "bgr0", path,
+        ],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+    )
+    try:
+        for index in range(frame_count):
+            frame = frames[index].detach().to(device="cpu", dtype=__import__("torch").float32)
+            frame = frame[..., :3].clamp(0.0, 1.0).mul(255.0).round().to(
+                dtype=__import__("torch").uint8
+            ).contiguous()
+            encoder.stdin.write(frame.numpy().tobytes())
+        encoder.stdin.close()
+        stderr = encoder.stderr.read().decode("utf-8", errors="replace")
+        if encoder.wait() != 0:
+            raise RuntimeError(f"Could not stage IMAGE frames to a lossless video: {stderr[-2000:]}")
+    except BaseException:
+        if encoder.poll() is None:
+            encoder.kill()
+        encoder.wait()
+        raise
+    finally:
+        if encoder.stdin and not encoder.stdin.closed:
+            encoder.stdin.close()
+        if encoder.stderr:
+            encoder.stderr.close()
+    return frame_count, width, height
+
+
+def _write_audio_wav(audio, path: str) -> None:
+    """Write a ComfyUI AUDIO object to a temporary PCM16 WAV file."""
+    import wave
+    import numpy as np
+
+    if not isinstance(audio, dict) or "waveform" not in audio or "sample_rate" not in audio:
+        raise ValueError("audio must be a ComfyUI AUDIO object with waveform and sample_rate.")
+    waveform = audio["waveform"]
+    sample_rate = int(audio["sample_rate"])
+    if sample_rate <= 0:
+        raise ValueError(f"Audio sample rate must be positive; received {sample_rate}.")
+    if waveform.ndim != 3 or waveform.shape[0] < 1 or waveform.shape[1] < 1:
+        raise ValueError("AUDIO waveform must have shape [B, C, T] with at least one sample.")
+    # ComfyUI AUDIO commonly uses [1, channels, samples]. Use the first batch item.
+    samples = waveform[0].detach().to(device="cpu", dtype=__import__("torch").float32)
+    samples = samples.clamp(-1.0, 1.0).mul(32767.0).round().to(
+        dtype=__import__("torch").int16
+    ).transpose(0, 1).contiguous().numpy()
+    with wave.open(path, "wb") as output:
+        output.setnchannels(int(waveform.shape[1]))
+        output.setsampwidth(2)
+        output.setframerate(sample_rate)
+        output.writeframes(samples.tobytes())
+
+
 def _probe(path: str) -> tuple[int, int, float, int | None]:
     ffmpeg = _ffmpeg()
     ffprobe = shutil.which("ffprobe")
