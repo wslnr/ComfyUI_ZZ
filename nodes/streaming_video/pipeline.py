@@ -85,7 +85,7 @@ class _FrameReader:
         self.frame_bytes = width * height * 3
         self.proc = subprocess.Popen(
             [_ffmpeg(), "-v", "error", "-i", path, "-map", "0:v:0",
-             "-vsync", "0", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+             "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
 
