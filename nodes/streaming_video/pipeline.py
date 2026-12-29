@@ -222,25 +222,27 @@ def _load_rife(checkpoint: str, dtype_name: str):
     import folder_paths
     import comfy.model_management as mm
     from .rife_arch import IFNet
-    candidate = Path(checkpoint).expanduser()
-    if not candidate.is_file():
-        model_dirs = []
-        try:
-            model_dirs.extend(folder_paths.get_folder_paths("rife"))
-        except Exception:
-            pass
-        model_dirs.append(os.path.join(folder_paths.models_dir, "rife"))
-        matches = [Path(directory) / checkpoint for directory in model_dirs]
-        candidate = next((item for item in matches if item.is_file()), matches[-1])
-    if not candidate.is_file():
+
+    try:
+        candidate = folder_paths.get_full_path_or_raise("frame_interpolation", checkpoint)
+    except Exception as exc:
+        available = [
+            name for name in folder_paths.get_filename_list("frame_interpolation")
+            if name.lower().endswith(".pth")
+        ]
+        if not available:
+            raise FileNotFoundError(
+                "No RIFE .pth checkpoints were found in ComfyUI/models/frame_interpolation/."
+            ) from exc
         raise FileNotFoundError(
-            f"RIFE checkpoint not found: {candidate}. Put rife426.pth in ComfyUI/models/rife/ "
-            "or enter its full path. The node does not silently download model weights."
-        )
+            f"Frame interpolation checkpoint is no longer available: {checkpoint}. "
+            "Refresh the node's model list and select an existing checkpoint."
+        ) from exc
+
     device = mm.get_torch_device()
     dtype = {"float32": torch.float32, "float16": torch.float16}[dtype_name]
     model = IFNet(arch_ver="4.26")
-    state = torch.load(str(candidate), map_location="cpu", weights_only=True)
+    state = torch.load(candidate, map_location="cpu", weights_only=True)
     if isinstance(state, dict) and "state_dict" in state:
         state = state["state_dict"]
     state = {key.removeprefix("module."): value for key, value in state.items()}
@@ -297,6 +299,12 @@ class ZZStreamingVideoEnhance:
 
     @classmethod
     def INPUT_TYPES(cls):
+        import folder_paths
+
+        rife_checkpoints = [
+            name for name in folder_paths.get_filename_list("frame_interpolation")
+            if name.lower().endswith(".pth")
+        ]
         return {
             "required": {
                 "video": ("VIDEO", {"tooltip": "Connect ComfyUI Load Video. The node reads its source file frame by frame; video trims are not applied."}),
@@ -304,7 +312,7 @@ class ZZStreamingVideoEnhance:
                 "interpolate": ("BOOLEAN", {"default": True}),
                 "target_fps": ("FLOAT", {"default": 60.0, "min": 1.0, "max": 240.0, "step": 1.0}),
                 "detail": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01}),
-                "rife_checkpoint": ("STRING", {"default": "rife426.pth"}),
+                "rife_checkpoint": (rife_checkpoints, {"tooltip": "Select a RIFE .pth checkpoint from ComfyUI/models/frame_interpolation/."}),
                 "rife_precision": (["float16", "float32"], {"default": "float16"}),
                 "codec": (["libx264", "libx265"], {"default": "libx264"}),
                 "crf": ("INT", {"default": 18, "min": 0, "max": 51, "step": 1}),
