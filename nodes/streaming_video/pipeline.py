@@ -177,18 +177,15 @@ def _relayvsr_stream(path, frame_count, width, height, samples, indices, vae, de
                 windows = [(indices[0], indices[0])]
             for window_index, (first, last) in enumerate(windows):
                 mm.throw_exception_if_processing_interrupted()
-                source_window = []
-                while written + len(source_window) <= last - first:
-                    try:
+                # The first window starts at frame zero. Each later window
+                # starts with the previous window's final frame, then reads
+                # exactly the new frames through this window's ending keyframe.
+                try:
+                    source_window = [next(frame_iter)] if window_index == 0 else [previous_frame]
+                    for _ in range(last - first):
                         source_window.append(next(frame_iter))
-                    except StopIteration:
-                        raise RuntimeError("Input video ended before the RelayVSR window was complete.")
-                # The first window begins at source frame zero. Each following
-                # window reuses the prior window's last frame as its first frame.
-                if window_index > 0:
-                    source_window.insert(0, previous_frame)
-                else:
-                    source_window.insert(0, next(frame_iter))
+                except StopIteration:
+                    raise RuntimeError("Input video ended before the RelayVSR window was complete.")
                 end_condition = decoder.prepare_condition(
                     x[:, :, min(window_index + 1, key_count - 1)], freqs
                 )
@@ -352,6 +349,7 @@ class ZZStreamingVideoEnhance:
             _relayvsr_stream(path, frame_count, width, height, samples, indices, vae, detail)
             if upscale else _FrameReader(path, width, height)
         )
+        reader = None
         if not upscale:
             reader = enhanced_frames
             enhanced_frames = iter(reader)
@@ -376,7 +374,7 @@ class ZZStreamingVideoEnhance:
             "-i", "-", "-i", path, "-map", "0:v:0", "-map", "1:a?",
             "-c:v", codec, "-crf", str(crf), "-preset", preset,
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-            "-movflags", "+faststart", "-shortest", partial_path,
+            "-movflags", "+faststart", "-t", f"{frame_count / source_fps:.12g}", partial_path,
         ]
         encoder = subprocess.Popen(ffmpeg_args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         written = 0
@@ -409,8 +407,10 @@ class ZZStreamingVideoEnhance:
                 os.remove(partial_path)
             raise
         finally:
-            if not upscale:
+            if hasattr(enhanced_frames, "close"):
                 enhanced_frames.close()
+            if reader is not None:
+                reader.close()
             if encoder.stdin and not encoder.stdin.closed:
                 encoder.stdin.close()
             if rife is not None:
