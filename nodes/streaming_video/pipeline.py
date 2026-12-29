@@ -108,7 +108,7 @@ def _probe(path: str) -> tuple[int, int, float, int | None]:
     if ffprobe:
         result = subprocess.run(
             [ffprobe, "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate,nb_frames",
+             "-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate,nb_frames:stream_side_data=rotation",
              "-of", "json", path],
             capture_output=True, text=True, check=False,
         )
@@ -125,7 +125,20 @@ def _probe(path: str) -> tuple[int, int, float, int | None]:
                     count = int(stream["nb_frames"])
                 except (KeyError, TypeError, ValueError):
                     count = None
-                return int(stream["width"]), int(stream["height"]), fps, count
+                width, height = int(stream["width"]), int(stream["height"])
+                # FFmpeg autorotates decoded frames by default. Probe reports the
+                # coded dimensions, so account for quarter-turn display rotation.
+                rotation = 0.0
+                for side_data in stream.get("side_data_list", []):
+                    if "rotation" in side_data:
+                        try:
+                            rotation = float(side_data["rotation"])
+                        except (TypeError, ValueError):
+                            pass
+                        break
+                if abs(abs(rotation) % 180.0 - 90.0) < 1.0:
+                    width, height = height, width
+                return width, height, fps, count
 
     result = subprocess.run([ffmpeg, "-hide_banner", "-i", path], capture_output=True, text=True)
     banner = result.stderr
@@ -162,6 +175,12 @@ class _FrameReader:
                 raise RuntimeError("FFmpeg returned an incomplete video frame.")
             yield torch.from_numpy(np.frombuffer(raw, dtype=np.uint8).reshape(
                 self.height, self.width, 3).copy())
+        return_code = self.proc.wait()
+        stderr = self.proc.stderr.read().decode("utf-8", errors="replace")
+        if return_code != 0:
+            raise RuntimeError(
+                f"FFmpeg video decoding failed (exit code {return_code}): {stderr[-2000:]}"
+            )
 
     def close(self):
         if self.proc.poll() is None:
