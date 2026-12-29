@@ -295,7 +295,7 @@ class ZZStreamingVideoEnhance:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "video_path": ("STRING", {"default": "", "multiline": False}),
+                "video": ("VIDEO", {"tooltip": "Connect ComfyUI Load Video. The node reads its source file frame by frame; video trims are not applied."}),
                 "upscale": ("BOOLEAN", {"default": True}),
                 "interpolate": ("BOOLEAN", {"default": True}),
                 "target_fps": ("FLOAT", {"default": 60.0, "min": 1.0, "max": 240.0, "step": 1.0}),
@@ -324,13 +324,19 @@ class ZZStreamingVideoEnhance:
     )
 
     def run(
-        self, video_path, upscale, interpolate, target_fps, detail,
+        self, video, upscale, interpolate, target_fps, detail,
         rife_checkpoint, rife_precision, codec, crf, preset, filename_prefix,
         seed, model=None, vae=None,
     ):
-        path = os.path.abspath(os.path.expanduser(video_path.strip()))
+        if hasattr(video, "get_stream_source"):
+            source_path = video.get_stream_source()
+        elif isinstance(video, str):
+            source_path = video
+        else:
+            raise ValueError("Connect a file-backed VIDEO from ComfyUI Load Video.")
+        path = os.path.abspath(os.path.expanduser(str(source_path)))
         if not os.path.isfile(path):
-            raise ValueError(f"Video file does not exist: {path}")
+            raise ValueError(f"Video source file does not exist: {path}")
         if not upscale and not interpolate:
             raise ValueError("Enable at least one operation: upscale or interpolate.")
         if upscale and (model is None or vae is None):
