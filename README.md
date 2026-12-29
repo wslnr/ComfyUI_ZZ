@@ -26,7 +26,7 @@ Restart ComfyUI after installation.
   - Combines optional RelayVSR super-resolution, optional RIFE 4.26 frame interpolation, and FFmpeg encoding in one output node.
   - Connects directly to ComfyUI's **Load Video** `VIDEO` output. The node decodes the source file frame by frame; it does not create a full IMAGE batch or an intermediate MP4.
   - RelayVSR requires its matching **MODEL** and **VAE** inputs. Its official one-step / CFG 1 / Euler / Simple sampling path is run internally; the Flash decoder keeps only one keyframe window in memory.
-  - RIFE is optional and loads only when interpolation is enabled. Put `rife426.pth` in `ComfyUI/models/rife/`, or enter its full path in **rife_checkpoint**. The node does not silently download weights.
+  - RIFE is optional and loads only when interpolation is enabled. Download `rife426.pth` from [ComfyUI-Frame-Interpolation releases](https://github.com/Fannovel16/ComfyUI-Frame-Interpolation/releases/download/models/rife426.pth) and put it in `ComfyUI/models/rife/`, or enter its full path in **rife_checkpoint**. The node does not silently download weights.
   - The two operations can be enabled independently. At least one must be enabled. When both are enabled, RIFE runs on the RelayVSR output frames.
   - H.264 (`libx264`) and H.265 (`libx265`) software encoding are available. **CRF** is a manually entered value; preset controls encoder speed/compression tradeoff. Source audio is re-encoded to AAC.
   - Output is streamed directly to FFmpeg. Only the RelayVSR keyframes, one decode window, and one RIFE frame pair are retained; output frames are not accumulated in RAM.
