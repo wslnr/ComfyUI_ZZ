@@ -158,10 +158,12 @@ class _FrameReader:
     def __init__(self, path: str, width: int, height: int):
         self.width, self.height = width, height
         self.frame_bytes = width * height * 3
+        import tempfile
+        self.stderr_file = tempfile.TemporaryFile()
         self.proc = subprocess.Popen(
             [_ffmpeg(), "-v", "error", "-i", path, "-map", "0:v:0",
              "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=self.stderr_file,
         )
 
     def __iter__(self):
@@ -176,7 +178,8 @@ class _FrameReader:
             yield torch.from_numpy(np.frombuffer(raw, dtype=np.uint8).reshape(
                 self.height, self.width, 3).copy())
         return_code = self.proc.wait()
-        stderr = self.proc.stderr.read().decode("utf-8", errors="replace")
+        self.stderr_file.seek(0)
+        stderr = self.stderr_file.read().decode("utf-8", errors="replace")
         if return_code != 0:
             raise RuntimeError(
                 f"FFmpeg video decoding failed (exit code {return_code}): {stderr[-2000:]}"
@@ -188,8 +191,8 @@ class _FrameReader:
         self.proc.wait()
         if self.proc.stdout:
             self.proc.stdout.close()
-        if self.proc.stderr:
-            self.proc.stderr.close()
+        if self.stderr_file:
+            self.stderr_file.close()
 
 
 def _scan_video(path: str, width: int, height: int, keep_keyframes: bool):
