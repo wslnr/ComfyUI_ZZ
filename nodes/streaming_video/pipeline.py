@@ -23,7 +23,6 @@ import folder_paths
 import comfy.model_management as mm
 import comfy.sample
 import comfy.utils
-import comfy.ldm.wan.model_vsr as model_vsr
 
 from .rife_arch import IFNet
 
@@ -111,6 +110,8 @@ class _FrameReader:
 
 
 def _scan_video(path: str, width: int, height: int, keep_keyframes: bool):
+    if keep_keyframes:
+        import comfy.ldm.wan.model_vsr as model_vsr
     reader = _FrameReader(path, width, height)
     keyframes = {}
     count = 0
@@ -131,6 +132,7 @@ def _scan_video(path: str, width: int, height: int, keep_keyframes: bool):
 
 
 def _sample_relayvsr(model, keyframes, frame_count, width, height, seed):
+    import comfy.ldm.wan.model_vsr as model_vsr
     diffusion_model = model.model.diffusion_model
     indices = model_vsr.relay_keyframes(frame_count)
     images = torch.stack([keyframes[i] for i in indices]).float().div_(255.0)
