@@ -354,6 +354,25 @@ def _load_rife(checkpoint: str, dtype_name: str):
     if isinstance(state, dict) and "state_dict" in state:
         state = state["state_dict"]
     state = {key.removeprefix("module."): value for key, value in state.items()}
+
+    # Some RIFE 4.26 checkpoints serialize the five IFNet blocks through a
+    # ModuleList ("blocks.0" ... "blocks.4"), while this implementation names
+    # the same modules individually ("block0" ... "block4").
+    if any(re.match(r"^blocks\\.\\d+\\.", key) for key in state):
+        remapped_state = {}
+        for key, value in state.items():
+            match = re.match(r"^blocks\\.(\\d+)\\.(.*)$", key)
+            mapped_key = f"block{match.group(1)}.{match.group(2)}" if match else key
+            if mapped_key in remapped_state:
+                raise RuntimeError(
+                    f"RIFE checkpoint contains duplicate parameters after key "
+                    f"normalization: {mapped_key}"
+                )
+            remapped_state[mapped_key] = value
+        state = remapped_state
+
+    # Keep strict loading: a naming conversion must never hide missing weights
+    # or tensor-shape mismatches.
     model.load_state_dict(state, strict=True)
     model.eval().to(device=device, dtype=dtype)
     return model, device, dtype
