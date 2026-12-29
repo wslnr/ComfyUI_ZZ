@@ -557,15 +557,25 @@ class ZZStreamingVideoEnhance:
             _ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
             "-f", "rawvideo", "-pix_fmt", "rgb24",
             "-s", f"{output_width}x{output_height}", "-framerate", f"{output_fps:.12g}",
-            "-i", "-", "-map", "0:v:0",
-            "-c:v", codec, "-crf", str(crf), "-preset", preset,
-            "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            "-i", "-",
         ]
+        # Declare every input before applying stream mapping or output options.
+        # FFmpeg treats -map as an output option, so placing it before the audio
+        # -i makes it bind to that input and fail with "Option map ... input".
         if audio_input_path is not None:
-            ffmpeg_args.extend(["-i", audio_input_path, "-map", "1:a?", "-c:a", "aac", "-b:a", "192k"])
+            ffmpeg_args.extend(["-i", audio_input_path])
+
+        ffmpeg_args.extend(["-map", "0:v:0"])
+        if audio_input_path is not None:
+            ffmpeg_args.extend(["-map", "1:a?", "-c:a", "aac", "-b:a", "192k"])
         else:
             ffmpeg_args.append("-an")
-        ffmpeg_args.extend(["-t", f"{frame_count / source_fps:.12g}", partial_path])
+
+        ffmpeg_args.extend([
+            "-c:v", codec, "-crf", str(crf), "-preset", preset,
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            "-t", f"{frame_count / source_fps:.12g}", partial_path,
+        ])
         # Keep FFmpeg diagnostics in a file instead of a PIPE. If FFmpeg exits
         # early, Windows may report EINVAL while writing to its closed stdin;
         # a PIPE can also deadlock when stderr fills before we start reading it.
